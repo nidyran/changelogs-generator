@@ -1,8 +1,14 @@
 # changelogs-generator
 
-Builds the Bankerise platform changelog page (4.0.0 → 4.5.0) from git, GitLab merge requests and an LLM. ClickUp is never called: the page only links each ticket to its ClickUp URL.
+Builds a one-page HTML changelog of a product from its git history (release tags, support branches, develop),
+GitLab merge requests and an LLM: release timelines per version line, each change once at the earliest release that
+shipped it, AI descriptions, short titles and component tags. The issue tracker (Jira, ClickUp, …) is never called: the
+page only links each ticket to its URL.
 Plain Python 3 (standard library only), plus `git` and `glab` on the PATH.
-Every setting comes from one JSON config file (`config.json` by default).
+
+Every product setting comes from one JSON config file: the page title, the repository, the version scheme, the tracker
+link, the topics, the LLM prompts and the component tags. `config.json` is a generic example; put your own settings in
+`config.local.json` (git-ignored), which `changelog.py` uses when it exists, or pass `--config FILE`.
 
 ## Pipeline
 
@@ -22,26 +28,29 @@ sections plus `ai`
 ## New repository: from zero to the HTML page
 
 Prerequisites: Python 3, `git`, `glab` logged in to the GitLab instance (`glab auth status`), and for `enrich` an
-OpenAI-compatible LLM endpoint. ClickUp access is not needed.
+OpenAI-compatible LLM endpoint. Tracker access is not needed.
 
 1. Clone the repository locally and fetch everything: `git fetch --tags origin` (support branches are read as `origin/...`).
-2. Copy `config.json` (e.g. `configs/<repo>.json`; paths are relative to the config file's folder) and set:
+2. Copy `config.json` to `config.local.json` (or any file passed with `--config`; paths are relative to the config file's folder) and set:
+   - `title`: the page heading (the version range is added from the data)
    - `repo`, `gitlabUrl`, `glab`: local clone, GitLab project URL (MR links), glab executable
-   - `clickupTeamId`, `clickupTaskUrl`, `clickupExemptPrefixes`: only for the ClickUp link on each ticket
+   - `tracker`: `name` (shown on the links), `taskUrl` (`{id}` is replaced by the ticket ID), `exemptPrefixes` (IDs with no link)
+   - `topics`: topic name -> regex (case-insensitive, first match wins) grouping the changes of each release; the rest is "Other"
    - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts
    - `versions.supportBranches`, `versions.develop`, `versions.closedLines`: maintained lines and the unreleased develop version
    - `dedup.ticketRegex` matching the repository's ticket IDs (noise regex and commit types follow conventional commits)
-   - `llm.*`: endpoint, model, API-key env variable, `workers`, and the system prompt (it names the product: adapt it)
+   - `llm.*`: endpoint, model, API-key env variable, `workers`, the prompts (name your product in them) and `changeTags`
 3. `python changelog.py --config <cfg> extract`: tags, support branches and develop -> the `git` section of `paths.data`.
-4. `python changelog.py --config <cfg> build`: -> the `meta`, `releases`, `entries`, `review` sections. `paths.clickup` (ClickUp release-page data) is optional;
-   without it titles come from the commits and the ClickUp review tables are empty.
+4. `python changelog.py --config <cfg> build`: -> the `meta`, `releases`, `entries`, `review` sections. `paths.trackerNotes` (release-note
+   tickets exported from the tracker: `{tickets: [{id, title, type, versions, url}], sources: [{name, url}]}`) is optional;
+   without it titles come from the commits and the tracker review tables are empty.
    It also reads each release's lineage from git (`releases[].fk`): each release header says where it started (details in its
    tooltip: last release in its history, new commits, releases of the previous head's line it does not include), and the
    release timelines draw a connector from the fork point on the parent line to the first release of each new line.
 5. `python changelog.py --config <cfg> enrich` (optional): MR descriptions and commit messages -> LLM, `llm.workers` (10) in parallel -> the `ai` section.
    Try `--dry-run <ID>` and `--limit N` first. This sends MR text and commit messages to the LLM endpoint.
 6. `python changelog.py --config <cfg> render`: -> `paths.html` (from `paths.template`). The heading's version range
-   (e.g. `4.0.0 → 4.5.0`) is taken from the releases, so the template needs no edit for a new version.
+   (e.g. `1.0.0 → 1.2.0`) is taken from the releases, so the template needs no edit for a new version.
 7. Open `out/changelog.html`.
 
 `all` runs extract, build and render, but not `enrich`. Later updates: `all`, then `enrich` (new tickets only), then `render`.
@@ -51,20 +60,22 @@ OpenAI-compatible LLM endpoint. ClickUp access is not needed.
 | Key | What |
 |---|---|
 | `repo`, `gitlabUrl`, `glab` | platform repo path, GitLab project URL, glab executable |
-| `clickupTeamId`, `clickupTaskUrl`, `clickupExemptPrefixes` | used only to build the ClickUp link on each ticket; prefixes listed get no link |
-| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where 4.0.0 starts |
+| `title` | page heading and browser title; the version range (e.g. `1.0.0 → 1.2.0`) is added from the releases |
+| `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the issue-tracker link on each ticket (`{id}` in the URL); prefixes listed get no link |
+| `topics` | `{name: regex}`: groups the changes of a release by topic (case-insensitive, first match wins, else "Other") |
+| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release starts |
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
 | `dedup.*` | release-noise regex, ticket regex, commit type map, subject-match limits |
 | `authors.aliases` | display name for a git author name or email, e.g. `"=": "Bilel Gharbi"`; build warns about names that are not a full name (`authors.validNameRegex`) |
-| `paths.*` | every input and output file, relative to the config file's folder (`paths.clickup`, release-page data, is optional) |
+| `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional) |
 | `llm.*` | endpoint, model, key env variable, prompts, limits, title keywords, component tags (`changeTags`, `maxTags`, `tagsSystemPrompt`) |
 
 ## AI descriptions and short titles (`enrich`)
 
 Besides the description, `enrich` asks the LLM for a title per ticket that follows one pattern, `<Keyword> <Module>: <what changed>`
-(e.g. `Fix Lookups: saving a value in a simple lookup works and the Add new button stays visible`). The keywords and their meaning
+(e.g. `Fix Search: results are sorted by date again and the filter keeps its value after a reload`). The keywords and their meaning
 are in `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Configure, Migrate, Refactor, Remove, Revert, Document,
 Test, Build); the prompt is `llm.titleSystemPrompt` (`{keywords}` is replaced by the list). A title that does not follow the
 pattern or is over `llm.titleMaxChars` (110) is asked for once more, and the better answer is kept (on pattern, then within
@@ -72,9 +83,8 @@ the limit, then shorter). `render` lists the titles still over the limit or off 
 only those (`enrich --force-titles <IDs>`). With `llm.replaceTitles` set to `true` the page shows the
 AI title and the hover card the original.
 
-`enrich` also tags each change with the platform components it touches: 1 to `llm.maxTags` (3) names from `llm.changeTags`
-(backend, gateway, message center, flowable, bankerise studio, form.io, customer service agent, ebanking; each with a hint
-for the LLM), guessed from the short title, the commit messages and the merge request titles (prompt: `llm.tagsSystemPrompt`).
+`enrich` also tags each change with the components it touches: 1 to `llm.maxTags` (3) names from `llm.changeTags`
+(`{name: hint for the LLM}`; the example lists backend, api, frontend, database, infrastructure), guessed from the short title, the commit messages and the merge request titles (prompt: `llm.tagsSystemPrompt`).
 A reply naming none of them is asked for once more. The ticketless changes listed for releases without tickets are tagged
 too, under `ai["commit:<sha>"]`. The page shows the tags next to each change and the search matches them; `render` drops
 tags no longer in the config and logs how many changes are tagged. `--force-tags` redoes them, `--no-tags` skips them.
@@ -90,13 +100,13 @@ For each ticket, `src/enrich.py` gathers, and caches in the `inputs` section of 
 It calls `POST <llm.baseUrl>/chat/completions` (OpenAI-compatible) and stores `{desc, model, at, inputs}` under the ticket ID
 in the `ai` section of `out/changelog.json`, saving after each ticket. The hover card on each change shows it with an `AI` badge. The card also lists the change's authors, taken from the git history by `extract` (`%aN`, `.mailmap` applied).
 
-Default: Bifrost at `${HTTP_HOSTNAME:-localhost}:3002/v1`, model `auto` (`${VAR}` / `${VAR:-default}` are read from the environment;
+Example: `${LLM_BASE_URL:-localhost:8080/v1}`, model `auto` (`${VAR}` / `${VAR:-default}` are read from the environment;
 `http://` is added when no scheme is given). An API key is sent only if the env variable named by `llm.apiKeyEnv` is set.
 
 ```
-python changelog.py enrich --dry-run PTFM-4059   # gather inputs, print the prompt, no LLM call
+python changelog.py enrich --dry-run ABC-123   # gather inputs, print the prompt, no LLM call
 python changelog.py enrich --limit 20            # next 20 tickets without a description
-python changelog.py enrich PTFM-4059 --force     # redo one (description and short title)
+python changelog.py enrich ABC-123 --force     # redo one (description and short title)
 python changelog.py enrich --force-titles         # redo every short title, keep the descriptions
 python changelog.py enrich --no-titles            # no short titles
 python changelog.py enrich --force-tags           # redo every component tag, keep descriptions and titles

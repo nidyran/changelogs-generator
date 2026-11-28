@@ -30,7 +30,7 @@ to `llm.retries` (3) times on any failure. Logic: `title_ok`, `short_title`, `be
 | TP-07 | Both answers on pattern and over 110 characters | `enrich <ID> --force-titles` | Second call says `too long`; the shorter answer is stored |
 | TP-08 | First answer on pattern and too long, rewrite on pattern and within the limit | `enrich <ID> --force-titles` | Rewrite stored |
 | TP-09 | First answer off pattern, rewrite empty | `enrich <ID> --force-titles` | First answer stored |
-| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. PTFM-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`PTFM-1711: 146 chars`, `off pattern`) and `redo them: python changelog.py enrich --force-titles <IDs> && python changelog.py render` |
+| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. ABC-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`ABC-1711: 146 chars`, `off pattern`) and `redo them: python changelog.py enrich --force-titles <IDs> && python changelog.py render` |
 | TP-11 | Every stored title fine | `render` | No `AI short titles to redo` lines |
 | TP-05 | Keyword without module or text (`Fix: ...`, `Fix Lookups:`) | Pattern check | Rejected |
 | TP-06 | `llm.titleSystemPrompt` contains `{keywords}` | Start `enrich` | Placeholder replaced by every keyword and its meaning |

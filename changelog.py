@@ -6,7 +6,8 @@
   python changelog.py [--config FILE] render         changelog + ai             -> paths.enriched, then paths.html
   python changelog.py [--config FILE] all            extract, build, render
 
-FILE defaults to config.json next to this script; paths in it are relative to the config file's folder.
+FILE defaults to config.local.json next to this script when it exists (your settings, git-ignored), else config.json
+(the example); paths in it are relative to the config file's folder.
 """
 import os, subprocess, sys, time
 
@@ -17,6 +18,8 @@ args = sys.argv[1:]
 env = dict(os.environ)
 if args[:1] == ["--config"] and len(args) > 1:
     env["CHANGELOG_CONFIG"] = os.path.abspath(args[1]); args = args[2:]
+elif not env.get("CHANGELOG_CONFIG") and os.path.exists(os.path.join(ROOT, "config.local.json")):
+    env["CHANGELOG_CONFIG"] = os.path.join(ROOT, "config.local.json")
 if not args or args[0] not in (*STEPS, "all"):
     sys.exit(__doc__)
 steps = ["extract", "build", "render"] if args[0] == "all" else [args[0]]

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bankerise Platform Changelog</title>
+<title>Changelog</title>
 <style>
 :root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--mut:#6b6b66;--line:#e3e2dd;--acc:#3b5bdb;--tagbg:#eef1fd;
 --feature:#2f9e44;--fix:#c92a2a;--improvement:#1971c2;--breaking:#e8590c;--chore:#868e96;--other:#868e96;--un:#f08c00}
@@ -107,7 +107,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 </head>
 <body>
 <header>
-  <h1 id="h1">Bankerise Platform Changelog</h1>
+  <h1 id="h1">Changelog</h1>
   <div class="sub" id="sub"></div>
   <div class="bar">
     <input type="search" id="q" placeholder="Search a ticket, feature or tag…" aria-label="Search">
@@ -132,7 +132,7 @@ document.getElementById("sub").textContent=`${D.releases.filter(r=>!r.un).length
 // version range from the data: lowest tagged release -> newest version, tag or snapshot (e.g. 4.0.0 → 4.5.0)
 const range=rs=>{const vs=rs.map(r=>((r.un?r.snap:r.v)||"").match(/^\d+\.\d+\.\d+/)).filter(Boolean).map(m=>({v:m[0]})).sort((a,b)=>cmp(b,a));
  return vs.length?`${vs[0].v} → ${vs.at(-1).v}`:""};
-{const rg=range(D.releases),h1=document.getElementById("h1");if(rg){h1.textContent+=": "+rg;document.title+=" "+rg}}
+{const rg=range(D.releases),h1=document.getElementById("h1");if(D.meta&&D.meta.title)h1.textContent=document.title=D.meta.title;if(rg){h1.textContent+=": "+rg;document.title+=" "+rg}}
 const LINES=[...new Set(D.releases.map(r=>r.line))].sort((a,b)=>vnum(b)[1]-vnum(a)[1]);
 let sel={line:LINES.find(l=>D.releases.some(r=>r.line===l&&!r.un))||LINES[0],v:null};
 const ms=d=>Date.parse(d+"T00:00:00Z");
@@ -192,21 +192,8 @@ function lineage(r){const f=r.fk;if(!f)return "";
  return `<div class="lin" title="${esc(lineageTip(r))}">`+(f.behind?`Started at <code>${esc(f.sha.slice(0,7))}</code> (${esc(f.date)}) on the history of <b>${esc(r.frm)}</b>`:`Started from <b>${esc(r.frm)}</b>`)+`</div>`}
 const CLOSED=(D.meta&&D.meta.closedLines)||{};
 D.releases.forEach(r=>{if(r.un&&CLOSED[r.line])r.snap="Never released (line closed)"});
-const TOPICS=[
- ["Processes & BPMN",/bpmn|flowable|process|workflow|task|modeler|studio|form\.?io|\bforms?\b|delegat|agent task/i],
- ["Security & access",/secur|auth|keycloak|token|jwt|role|permission|licen[cs]e|policy|otp|challenge|password|login|ecdsa|nonce|signature/i],
- ["Gateway & API",/gateway|api\b|endpoint|header|route|openapi|swagger|cors/i],
- ["Users, segments & groups",/user|segment|branch|group|function|organi[sz]ation|customer|profile|department/i],
- ["Devices",/device/i],
- ["Messaging & notifications",/message|notif|mail|smtp|sms|push|firebase|inbox|template/i],
- ["Documents & storage",/document|storage|upload|file|attachment|dms|s3|ftp|pdf/i],
- ["Lookups & configuration",/lookup|config|param|label|translation|i18n|locale|global/i],
- ["Calendar & jobs",/calendar|holiday|season|job|quartz|schedul|cron/i],
- ["Audit & monitoring",/audit|log\b|logs|elastic|opensearch|trac|metric|monitor|statistic/i],
- ["Cache & performance",/cache|redis|caffeine|perf|slow|optimi|pagin|unpaged/i],
- ["Back-office & UI",/\bbo\b|back.?office|admin.?console|csa|ui\b|screen|page|button|column|menu|dashboard|react|frontend|e-?banking/i],
- ["Database & build",/liquibase|oracle|postgres|database|\bdb\b|migration|sql|maven|pom|dependenc|upgrade|spring|java|docker|jib/i],
-];
+// topics (config "topics": name -> regex, first match wins, case-insensitive); a change matching none is "Other"
+const TOPICS=Object.entries((D.meta&&D.meta.topics)||{}).map(([n,re])=>[n,new RegExp(re,"i")]);
 const topic=t=>(TOPICS.find(([,re])=>re.test(t))||["Other"])[0];
 const clean=s=>String(s).replace(/\s*\(?\b[A-Z][A-Z0-9]+-\d+\b\)?:?/g,"").replace(/^\s*[-:]\s*/,"").trim();
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
@@ -317,8 +304,8 @@ function links(){const el=document.getElementById("cols"),svg=el.querySelector("
  svg.innerHTML=p;
  el.querySelectorAll(".it.sh").forEach(li=>{const on=v=>{el.querySelectorAll(`[data-sh="${CSS.escape(li.dataset.sh)}"]`).forEach(n=>n.classList.toggle("hot",v))};li.onmouseenter=()=>on(true);li.onmouseleave=()=>on(false)})}
 addEventListener("resize",()=>links());
-// hover card on a change: ClickUp, GitLab and copy actions
-const GL=(D.meta&&D.meta.gitlabUrl)||"";
+// hover card on a change: issue tracker, GitLab and copy actions
+const GL=(D.meta&&D.meta.gitlabUrl)||"",TRK=(D.meta&&D.meta.tracker)||"Tracker";
 const AI=D.ai||{};
 // component tags written by enrich (llm.changeTags): per ticket, or "commit:<sha>" for a ticketless change; a merged item has all of them
 const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMap(t=>(AI[t.id]||{}).tags||[]):(AI["commit:"+m.c]||{}).tags||[]))];
@@ -332,7 +319,7 @@ let tipT=null;
 function tipHtml(x){const subs=x.merged||[x];let h="";
  for(const m of subs){h+=`<div class="tr"><div class="tt">${esc(cap(m.ti))}</div>`;
   if(m.ids.length)for(const t of m.ids){const cs=[...new Set(COMMITS[t.id]||[])];
-   h+=`<div class="ta"><code>${esc(t.id)}</code>${t.u?`<a href="${esc(t.u)}" target="_blank" rel="noopener">ClickUp ↗</a>`:""}<a href="${GL}/-/merge_requests?scope=all&state=all&search=${encodeURIComponent(t.id)}" target="_blank" rel="noopener">GitLab MRs ↗</a><button data-copy="${esc(t.id)}">Copy ID</button></div>`;
+   h+=`<div class="ta"><code>${esc(t.id)}</code>${t.u?`<a href="${esc(t.u)}" target="_blank" rel="noopener">${esc(TRK)} ↗</a>`:""}<a href="${GL}/-/merge_requests?scope=all&state=all&search=${encodeURIComponent(t.id)}" target="_blank" rel="noopener">GitLab MRs ↗</a><button data-copy="${esc(t.id)}">Copy ID</button></div>`;
    {const at=AI[t.id]&&AI[t.id].title,ab=`<span class="aib" title="Short title written by ${esc((AI[t.id]&&AI[t.id].titleModel)||"an LLM")}">AI title</span>`;
     if(t.ti0)h+=`<div class="tcm">${ab}was: ${esc(t.ti0)}</div>`;else if(at&&at!==t.ti)h+=`<div class="tcm">${ab}<span class="tau">${esc(at)}</span></div>`}
    if(cs.length)h+=`<div class="tcm">Commits: ${cs.slice(0,6).map(c=>`<a href="${GL}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`).join(" ")}${cs.length>6?` +${cs.length-6}`:""}</div>`}
@@ -355,12 +342,13 @@ addEventListener("scroll",()=>{if(!tipEl.matches(":hover"))tipEl.hidden=true},{p
 
 const setHH=()=>document.documentElement.style.setProperty("--hh",document.querySelector("header").offsetHeight+"px");setHH();addEventListener("resize",setHH);
 document.getElementById("q").oninput=render;render();
-const R=D.review;let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support/* branch and on develop (unreleased), and ClickUp "Platform releases" pages (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ClickUp lists for it. Release, merge and version-bump commits are left out. 4.0.0 counts from 4.0.0-ALPHA1.</p>`;
-rv+=`<h3>ClickUp tickets with no matching git commit (${R.clickupOnly.length})</h3><table><tr><th>Ticket</th><th>Title</th><th>ClickUp versions</th></tr>${R.clickupOnly.map(t=>`<tr><td><a class="tk" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.ticket)}</a></td><td>${esc(t.title)}</td><td>${esc(t.versions.join(", "))}</td></tr>`).join("")}</table>`;
-rv+=`<h3>Version differs between git and ClickUp (${R.versionMismatch.length})</h3><table><tr><th>Ticket</th><th>Shipped per git</th><th>Listed in ClickUp</th></tr>${R.versionMismatch.map(m=>`<tr><td class="tk">${esc(m.ticket)}</td><td>${esc(m.git.join(", "))}</td><td>${esc(m.clickup.join(", "))}</td></tr>`).join("")}</table>`;
+const R=D.review,M=D.meta||{};let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support branch and on the develop branch (unreleased)${M.tracker?`, and the ${esc(M.tracker)} release notes (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ${esc(M.tracker)} lists for it`:""}. Release, merge and version-bump commits are left out.${M.firstFrom?` The first release counts from ${esc(M.firstFrom)}.`:""}</p>`;
+const TO=R.trackerOnly||[];
+if(M.tracker)rv+=`<h3>${esc(M.tracker)} tickets with no matching git commit (${TO.length})</h3><table><tr><th>Ticket</th><th>Title</th><th>${esc(M.tracker)} versions</th></tr>${TO.map(t=>`<tr><td><a class="tk" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.ticket)}</a></td><td>${esc(t.title)}</td><td>${esc(t.versions.join(", "))}</td></tr>`).join("")}</table>`;
+if(M.tracker)rv+=`<h3>Version differs between git and ${esc(M.tracker)} (${R.versionMismatch.length})</h3><table><tr><th>Ticket</th><th>Shipped per git</th><th>Listed in ${esc(M.tracker)}</th></tr>${R.versionMismatch.map(m=>`<tr><td class="tk">${esc(m.ticket)}</td><td>${esc(m.git.join(", "))}</td><td>${esc(m.tracker.join(", "))}</td></tr>`).join("")}</table>`;
 const IA=R.invalidAuthors||[];
 rv+=`<h3>Git authors without a full name (${IA.length})</h3><p class="note">Shown as written in git. Map each one to a name in the config's <code>authors.aliases</code>, then run build and render again.</p><table><tr><th>Author as written</th><th>Commits</th></tr>${IA.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.commits)}</td></tr>`).join("")}</table>`;
-rv+=`<h3>ClickUp sources</h3><ul>${D.sources.map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join("")}</ul>`;
+if(D.sources&&D.sources.length)rv+=`<h3>${esc(M.tracker||"Tracker")} sources</h3><ul>${D.sources.map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join("")}</ul>`;
 document.getElementById("rv").innerHTML=rv;
 }
 </script>

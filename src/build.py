@@ -1,4 +1,4 @@
-"""Step 2: from the "git" section and optional ClickUp release notes (a local file, never fetched), update the
+"""Step 2: from the "git" section and optional issue-tracker release notes (a local file, never fetched), update the
 meta, releases, entries, review and sources sections of paths.data. The "ai" and "inputs" sections written by
 enrich.py are kept as they are.
 """
@@ -10,11 +10,12 @@ from common import config, path, load, log, load_doc, update_doc, lineage
 CFG = config()
 g = load_doc(CFG)["git"]
 log(f"git: {len(g['entries'])} changes in {len(g['ranges'])} ranges ({CFG['paths']['data']})")
-c = load(path(CFG, "clickup"), {"tickets": [], "sources": []})  # optional; ClickUp is only linked
-log(f"clickup release data: {len(c['tickets'])} tickets")
+TRK = CFG.get("tracker") or {}
+c = load(path(CFG, "trackerNotes"), {"tickets": [], "sources": []}) if CFG["paths"].get("trackerNotes") else {"tickets": [], "sources": []}
+log(f"{TRK.get('name') or 'tracker'} release data: {len(c['tickets'])} tickets")  # optional; the tracker is only linked
 
 ck = {t["id"]: t for t in c["tickets"]}
-URL = lambda i: "" if i.startswith(tuple(CFG["clickupExemptPrefixes"])) else CFG["clickupTaskUrl"].format(team=CFG["clickupTeamId"], id=i)
+URL = lambda i: "" if not TRK.get("taskUrl") or i.startswith(tuple(TRK.get("exemptPrefixes") or ())) else TRK["taskUrl"].format(id=i)
 TT = {"bug": "fix"}
 
 # authors: git.json keys each author by lower-case email (people[key].names = every name written with it and its commit count)
@@ -68,12 +69,12 @@ for e in g["entries"]:
                 x["t"] = TT.get(cu["type"], cu["type"])
             shipped = {e["version"], *e["also"]}
             extra = [v for v in cu["versions"] if v not in shipped]
-            if extra: mism.append(dict(ticket=tk, git=sorted(shipped), clickup=cu["versions"]))
+            if extra: mism.append(dict(ticket=tk, git=sorted(shipped), tracker=cu["versions"]))
     entries.append(x)
 only_cu = [dict(ticket=t["id"], title=t["title"], versions=t["versions"], url=t["url"]) for t in c["tickets"] if t["id"] not in used]
 
 tagged = {r["version"] for r in g["ranges"]}
-def home(v):  # ClickUp version without a git tag -> its line's unreleased entry
+def home(v):  # tracker version without a git tag -> its line's unreleased entry
     return v if v in tagged else ".".join(v.split(".")[:2]) + ".x (unreleased)"
 def vk(s):
     return [int(p) for p in s.split(" ")[0].replace("x", "999").split(".")]
@@ -124,10 +125,11 @@ for e in entries:
     for tk in e["k"]: own[tk] += 1
 dups = {k: v for k, v in own.items() if v > 1}
 
-data = dict(meta=dict(gitlabUrl=CFG["gitlabUrl"], closedLines=CFG["versions"]["closedLines"],
+data = dict(meta=dict(title=CFG.get("title") or "Changelog", gitlabUrl=CFG["gitlabUrl"], tracker=TRK.get("name") or "",
+                      firstFrom=VC.get("firstFrom") or "", topics=CFG.get("topics") or {}, closedLines=VC["closedLines"],
                       minTitleWords=CFG["dedup"].get("ticketlessMinWords", 2)),
             releases=rel, entries=entries,
-            review=dict(clickupOnly=only_cu, versionMismatch=mism, duplicateTickets=dups, invalidAuthors=invalid_authors), sources=c["sources"])
+            review=dict(trackerOnly=only_cu, versionMismatch=mism, duplicateTickets=dups, invalidAuthors=invalid_authors), sources=c["sources"])
 update_doc(CFG, **data)
 log(f"updated {', '.join(data)} in {CFG['paths']['data']}; {sum(1 for e in entries if e['au'])}/{len(entries)} changes have authors")
-print("entries", len(entries), "tickets", sum(len(r["tickets"]) for r in rel), "clickupOnly", len(only_cu), "mismatch", len(mism), "dupTickets", len(dups))
+print("entries", len(entries), "tickets", sum(len(r["tickets"]) for r in rel), "trackerOnly", len(only_cu), "mismatch", len(mism), "dupTickets", len(dups))

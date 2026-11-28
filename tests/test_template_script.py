@@ -90,13 +90,13 @@ console.log(JSON.stringify([range([{v:"4.3.4.23102025"},{v:"4.0.0"},{v:"4.0.x (u
         """A change shows the AI tags of its tickets, or of its commit when it has no ticket; a merged item shows them all once."""
         html = open(TEMPLATE, encoding="utf-8").read()
         src = re.search(r"const tagsOf=.*\n", html).group(0)
-        js = """const AI={"A-1":{tags:["backend","gateway"]},"A-2":{tags:["gateway","flowable"]},"commit:abc":{tags:["ebanking"]}};
+        js = """const AI={"A-1":{tags:["backend","api"]},"A-2":{tags:["api","frontend"]},"commit:abc":{tags:["database"]}};
 """ + src + """
 console.log(JSON.stringify([tagsOf({ids:[{id:"A-1"}]}),tagsOf({ids:[],c:"abc"}),tagsOf({ids:[{id:"A-9"}]}),
   tagsOf({ids:[{id:"A-1"},{id:"A-2"}],merged:[{ids:[{id:"A-1"}]},{ids:[{id:"A-2"}]},{ids:[],c:"abc"}]})]));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout), [["backend", "gateway"], ["ebanking"], [], ["backend", "gateway", "flowable", "ebanking"]])
+        self.assertEqual(json.loads(r.stdout), [["backend", "api"], ["database"], [], ["backend", "api", "frontend", "database"]])
 
     def test_no_fixed_version_range(self):
         """The template carries no hard-coded version range in its title or heading."""

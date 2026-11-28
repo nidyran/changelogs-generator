@@ -5,8 +5,8 @@ How `changelogs-generator` turns a git repository into `out/changelog.html`, as 
 ## Prerequisites
 
 - Python 3 (standard library only), `git`, and `glab` logged in to the GitLab instance (`glab auth status`)
-- For AI descriptions: an OpenAI-compatible endpoint (`llm.baseUrl`, default Bifrost on port 3002)
-- No ClickUp access: the page only links each ticket to its ClickUp URL
+- For AI descriptions: an OpenAI-compatible endpoint (`llm.baseUrl`)
+- No issue-tracker access: the page only links each ticket to its tracker URL
 
 ## 1. Prepare the repository
 
@@ -17,12 +17,15 @@ git -C <local-path> fetch --tags origin   # support branches are read as origin/
 
 ## 2. Write the config
 
-Copy `config.json` (paths in it are relative to the config file's folder) and set:
+Copy the example `config.json` to `config.local.json` (git-ignored, used by `changelog.py` when present; or pass `--config FILE`;
+paths in it are relative to the config file's folder) and set:
 
 | Key | Set to |
 |---|---|
+| `title` | page heading (the version range is added from the data) |
 | `repo`, `gitlabUrl`, `glab` | local clone, GitLab project URL (MR links), glab executable |
-| `clickupTeamId`, `clickupTaskUrl`, `clickupExemptPrefixes` | the ClickUp link pattern; listed prefixes get no link |
+| `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the tracker link (`{id}` in the URL); listed prefixes get no link |
+| `topics` | `{name: regex}` grouping each release's changes (case-insensitive, first match wins, else Other) |
 | `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release range starts |
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
@@ -65,8 +68,8 @@ python changelog.py --config <cfg> build
 ```
 
 - groups changes per release and lists each release's tickets
-- ticket titles come from the commit subjects (no reworded-titles file; ClickUp is never called)
-- adds the ClickUp link to each ticket (`clickupTaskUrl`)
+- ticket titles come from the commit subjects (no reworded-titles file; the tracker is never called)
+- adds the tracker link to each ticket (`tracker.taskUrl`)
 - reads each release's lineage from git into `releases[].fk`: the fork point with the head before it (`git merge-base`), the last release before the fork (`base`, `after` commits), new commits (`ahead`), commits of the previous head left out (`behind`) and the releases of its line left out (`missing`); release and version commits (`dedup.noiseRegex`) are not counted. The page shows it under each release header
 - resolves each author key to a display name in `entries[].au`:
   1. an alias in `authors.aliases`, looked up by email, then by each name used with that email (case ignored)
@@ -76,7 +79,8 @@ python changelog.py --config <cfg> build
   Names that differ only in case are merged into the most used spelling. Build logs every rename (`'raw' -> 'shown' (alias | same email | same name, other case)`). It also prints a `WARNING` listing each invalid name with its email and commit count, which is what to map in `authors.aliases`. Those names (without emails) also go to `review.invalidAuthors`, which the page's Review section shows.
 - an older `git.json` (author names, no `people`) still works: each name counts as its own person
 - names the unreleased snapshot version from the branch's `pom.xml`
-- `paths.clickup` (ClickUp release-page data) is optional and no longer used: without it, titles and types come from the commits
+- `paths.trackerNotes` (release-note tickets exported from the tracker) is optional: without it, titles and types come from the commits
+- copies `title`, the tracker name, `versions.firstFrom` and `topics` into `meta` for the page
 
 ## 5. Enrich (optional): AI descriptions and short titles -> `ai` section
 

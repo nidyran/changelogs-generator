@@ -4,7 +4,7 @@ It reads the releases and entries sections but never changes them; render.py mer
 For each ticket it gathers two inputs, cached in the "inputs" section of paths.data:
   - the GitLab merge request(s) whose title or description mention the ID (glab, run in the repo)
   - the full commit messages (subject and body) of the ticket's commits (git log, truncated to llm.maxTextChars)
-ClickUp is never read or called; the page only links to the ticket.
+The issue tracker is never read or called; the page only links to the ticket.
 Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl in config.json, key in the env
 variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under ai[<ID>], plus the short title (title) and the
 component tags (tags: 1 to llm.maxTags names from llm.changeTags). The ticketless changes the page lists (releases without
@@ -12,7 +12,7 @@ tickets) get tags only, under ai["commit:<sha>"].
 
 Usage:
   python src/enrich.py                 # every ticket without a description, title or tags (and untagged ticketless changes)
-  python src/enrich.py PTFM-4059 ...   # only these tickets
+  python src/enrich.py ABC-123 ...     # only these tickets
   options: --force (redo existing), --force-titles, --force-tags, --no-titles, --no-tags,
            --limit N, --dry-run (gather inputs and print the prompt, no LLM call),
            --refresh-inputs (ignore the input cache), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U
