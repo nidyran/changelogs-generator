@@ -98,6 +98,22 @@ console.log(JSON.stringify([tagsOf({ids:[{id:"A-1"}]}),tagsOf({ids:[],c:"abc"}),
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout), [["backend", "api"], ["database"], [], ["backend", "api", "frontend", "database"]])
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_tag_colors(self):
+        """Each configured tag gets its own hue, evenly spaced in config order; a tag not in the config keeps the plain chip."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const TAGS=.*\nconst tagChip=.*\n", html).group(0)
+        js = """const esc=s=>String(s);const D={meta:{tags:["backend","api","frontend","database"]}};
+""" + src + """
+console.log(JSON.stringify([TAGS.map(tagHue),tagHue("old"),tagChip("api"),tagChip("old")]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        hues, unknown, api, old = json.loads(r.stdout)
+        self.assertEqual(hues, [0, 90, 180, 270])
+        self.assertIsNone(unknown)
+        self.assertIn('class="tg" style="--h:90"', api)
+        self.assertIn('class="tg" title=', old)
+
     def test_no_fixed_version_range(self):
         """The template carries no hard-coded version range in its title or heading."""
         html = open(TEMPLATE, encoding="utf-8").read()

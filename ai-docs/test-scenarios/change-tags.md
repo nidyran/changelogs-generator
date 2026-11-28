@@ -6,8 +6,8 @@
 title), the type, the commit messages and the merge request titles. The ticketless changes the page lists (releases
 without tickets) are tagged too, under `ai["commit:<sha>"]`, with no MR lookup. `render` drops tags no longer in the config
 and logs the coverage; the page shows the tags as chips next to each change's topic, and the search matches them.
-Code: `parse_tags`, `change_tags`, `main` in `src/enrich.py`; `render.py`; `tagsOf` in `template/changelog.html`.
-Unit tests: `tests/test_change_tags.py`, `test_tags_of_a_change` in `tests/test_template_script.py`.
+Code: `parse_tags`, `change_tags`, `main` in `src/enrich.py`; `render.py` (`meta.tags`, the tag order); `tagsOf`, `tagHue`, `tagChip` in `template/changelog.html`.
+Unit tests: `tests/test_change_tags.py`, `test_tags_of_a_change` and `test_tag_colors` in `tests/test_template_script.py`.
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
@@ -25,3 +25,5 @@ Unit tests: `tests/test_change_tags.py`, `test_tags_of_a_change` in `tests/test_
 | TAG-12 | Tagged changes | Open the page | Each change shows its tags as chips after its topic; a merged item shows the tags of all its changes once; hovering a chip says it was tagged by an LLM |
 | TAG-13 | Same | Type `api` in the search box | Changes tagged `api` are listed |
 | TAG-14 | `llm.changeTags` empty or missing | `enrich`, `render` | No tag calls, no tag log line, no chips |
+| TAG-15 | Tagged changes, `llm.changeTags` lists N tags | `render`, open the page in light and dark theme | Each tag has its own color (hue `index × 360 / N`, in `llm.changeTags` order), the same color everywhere on the page; chip text stays readable in both themes |
+| TAG-16 | A stored tag later removed from `llm.changeTags` | `render` | The tag is dropped (TAG-10); a tag not in the list would show as a plain, uncolored chip |

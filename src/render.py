@@ -25,6 +25,8 @@ cids = {"commit:" + e["c"][0] for r in data["releases"] if not r["tickets"] for 
 # tags no longer in llm.changeTags are dropped
 data["ai"] = {k: {f: [g for g in x if g in TAGS] if f == "tags" else x for f, x in v.items()
                   if f not in ("desc", "title") or valid_text(x)} for k, v in ai.items() if k in ids | cids}
+# the configured tag list, in order: the page gives each tag its own color from its position
+data.setdefault("meta", {})["tags"] = list(TAGS)
 stale = sorted(k for k in set(ai) - ids - cids if not k.startswith("commit:"))
 # AI short titles replace the ticket titles (llm.replaceTitles, default off: the page keeps the original titles and the hover card shows the AI one); the title they replace stays in "ti0"
 n_title = 0

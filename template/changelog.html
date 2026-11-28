@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog</title>
 <style>
-:root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--mut:#6b6b66;--line:#e3e2dd;--acc:#3b5bdb;--tagbg:#eef1fd;
+:root{--bg:#f7f7f5;--card:#fff;--fg:#1d1d1b;--mut:#6b6b66;--line:#e3e2dd;--acc:#3b5bdb;--tagbg:#eef1fd;--tgl:93%;--tgf:30%;--tgb:78%;
 --feature:#2f9e44;--fix:#c92a2a;--improvement:#1971c2;--breaking:#e8590c;--chore:#868e96;--other:#868e96;--un:#f08c00}
-:root[data-theme=dark]{--bg:#161615;--card:#1f1f1d;--fg:#ecebe6;--mut:#9a9993;--line:#33332f;--acc:#7c95ff;--tagbg:#252a3d;
+:root[data-theme=dark]{--bg:#161615;--card:#1f1f1d;--fg:#ecebe6;--mut:#9a9993;--line:#33332f;--acc:#7c95ff;--tagbg:#252a3d;--tgl:20%;--tgf:80%;--tgb:36%;
 --feature:#51cf66;--fix:#ff6b6b;--improvement:#4dabf7;--breaking:#ff922b;--chore:#adb5bd;--other:#adb5bd;--un:#ffc078}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--card:#1f1f1d;--fg:#ecebe6;--mut:#9a9993;--line:#33332f;--acc:#7c95ff;--tagbg:#252a3d;
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161615;--card:#1f1f1d;--fg:#ecebe6;--mut:#9a9993;--line:#33332f;--acc:#7c95ff;--tagbg:#252a3d;--tgl:20%;--tgf:80%;--tgb:36%;
 --feature:#51cf66;--fix:#ff6b6b;--improvement:#4dabf7;--breaking:#ff922b;--chore:#adb5bd;--other:#adb5bd;--un:#ffc078}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg);width:max-content;min-width:100%}
@@ -91,6 +91,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .idate{font-size:10px;font-family:ui-monospace,monospace;color:var(--mut);flex-basis:100%}
 .btp{font-size:10px;color:var(--mut);margin-left:auto;flex-basis:100%}
 .tg{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
+.tg[style]{background:hsl(var(--h) 70% var(--tgl));color:hsl(var(--h) 65% var(--tgf));border-color:hsl(var(--h) 45% var(--tgb))}
 .mg{list-style:none;margin:0;padding:0;flex-basis:100%}.mg li{display:flex;gap:6px;align-items:baseline;padding:2px 0}.mg li+li{border-top:1px dotted var(--line)}
 .tip{position:fixed;z-index:20;max-width:440px;background:var(--card);border:1px solid var(--acc);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 .tip .tr+.tr{border-top:1px dotted var(--line);margin-top:6px;padding-top:6px}
@@ -287,7 +288,7 @@ function render(){ITEMS.length=0;const q=document.getElementById("q").value.trim
  const drawn=new Set();
  for(const p of P){if(p.head)continue;const x=p.x,d=p.g?p.k:p.d0;
   if(p.g&&!drawn.has(p.g)){drawn.add(p.g);const cs=p.g.ps.map(q=>q.col);h+=`<div class="bl" style="grid-column:${Math.min(...cs)}/${Math.max(...cs)+1};grid-row:${p.row}"></div>`}
-  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}" class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} changes`:""}</span>${x.merged?`<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(g=>`<span class="tg" title="Component, tagged by an LLM from the commit messages">${esc(g)}</span>`).join("")}</span></div>`}
+  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}" class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} changes`:""}</span>${x.merged?`<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
  const el=document.getElementById("cols");
  el.style.gridTemplateColumns=`64px repeat(${cols.length},300px)`;
  el.innerHTML=cards.length?h+`<svg class="links"></svg>`:`<div class="empty">No release matches.</div>`;
@@ -308,6 +309,8 @@ addEventListener("resize",()=>links());
 const GL=(D.meta&&D.meta.gitlabUrl)||"",TRK=(D.meta&&D.meta.tracker)||"Tracker";
 const AI=D.ai||{};
 // component tags written by enrich (llm.changeTags): per ticket, or "commit:<sha>" for a ticketless change; a merged item has all of them
+const TAGS=(D.meta&&D.meta.tags)||[],tagHue=g=>{const i=TAGS.indexOf(g);return i<0?null:Math.round(i*360/TAGS.length)};
+const tagChip=g=>{const h=tagHue(g);return `<span class="tg"${h===null?"":` style="--h:${h}"`} title="Component, tagged by an LLM from the commit messages">${esc(g)}</span>`};
 const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMap(t=>(AI[t.id]||{}).tags||[]):(AI["commit:"+m.c]||{}).tags||[]))];
 const COMMITS={};for(const e of D.entries)for(const k of e.k||[])(COMMITS[k]=COMMITS[k]||[]).push(...e.c);
 const AUT={},AUC={};for(const e of D.entries){const au=e.au||[];for(const k of e.k||[])(AUT[k]=AUT[k]||[]).push(...au);for(const c of e.c)AUC[c]=au}
