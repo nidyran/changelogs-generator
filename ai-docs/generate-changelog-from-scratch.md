@@ -39,7 +39,7 @@ paths in it are relative to the config file's folder) and set:
 
 All steps share one data file, `out/changelog.json` (`paths.data`). Each step replaces only its own top-level
 sections and keeps the others: extract `git`; build `meta`, `releases`, `entries`, `review`, `sources`; enrich `inputs`.
-The AI results (description, short title, tags) go to a separate cache file, `out/cache.json` (`paths.cache`), so
+The AI results (description, short title, tags) go to a separate cache file, `out/ai-data-cache.json` (`paths.aiCache`), so
 rebuilding or deleting `out/changelog.json` never loses them.
 
 ```bash
@@ -84,7 +84,11 @@ python changelog.py --config <cfg> build
 - `paths.trackerNotes` (release-note tickets exported from the tracker) is optional: without it, titles and types come from the commits
 - copies `title`, the tracker name, `versions.firstFrom` and `topics` into `meta` for the page
 
-## 5. Enrich (optional): AI descriptions, short titles and tags -> `out/cache.json`
+## 5. Enrich (optional): AI descriptions, short titles and tags -> `out/ai-data-cache.json`
+
+With `tracker.api` set, each ticket's name and description are read from the issue tracker (token in the environment
+variable named in `tracker.api.headers`), cached in `paths.trackerCache`, and sent to the LLM with the commit messages
+and merge requests. `python changelog.py --config <cfg> tracker` loads them all first (scenarios: `test-scenarios/tracker-data.md`).
 
 ```bash
 python changelog.py --config <cfg> enrich --dry-run <ID>   # check one prompt, no LLM call
@@ -109,7 +113,7 @@ python changelog.py --config <cfg> enrich                  # every ticket withou
 python changelog.py --config <cfg> render
 ```
 
-Reads `out/changelog.json` and `out/cache.json` without changing them and builds the page data from the build sections and the cached AI results of the tickets they contain (`git` and `inputs` stay out of the page). With `llm.replaceTitles` set to `false` the page keeps the original ticket titles and the hover card shows the AI short title under an `AI title` badge. With `true` (the value in config.json) it replaces each ticket's `ti` with its AI short title and keeps the replaced one in `ti0`; the hover card shows it as `AI title was: …`. It then generates the page from `template/changelog.html`.
+Reads `out/changelog.json` and `out/ai-data-cache.json` without changing them and builds the page data from the build sections and the cached AI results of the tickets they contain (`git` and `inputs` stay out of the page). With `llm.replaceTitles` set to `false` the page keeps the original ticket titles and the hover card shows the AI short title under an `AI title` badge. With `true` (the value in config.json) it replaces each ticket's `ti` with its AI short title and keeps the replaced one in `ti0`; the hover card shows it as `AI title was: …`. It then generates the page from `template/changelog.html`.
 
 ## 7. Open the page
 

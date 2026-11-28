@@ -15,15 +15,16 @@ link, the topics, the LLM prompts and the component tags. `config.json` is a gen
 ```
 python changelog.py [--config FILE] extract   # git tags, support branches, develop -> "git" in out/changelog.json
 python changelog.py [--config FILE] build     # git section -> meta, releases, entries, review in out/changelog.json
-python changelog.py [--config FILE] enrich    # LLM descriptions, titles and tags -> out/cache.json (inputs cached in "inputs")
-python changelog.py [--config FILE] render    # out/changelog.json + out/cache.json -> out/changelog.html
+python changelog.py [--config FILE] tracker   # tracker ticket names and descriptions -> out/tracker-data-cache.json (tracker.api)
+python changelog.py [--config FILE] enrich    # LLM descriptions, titles and tags -> out/ai-data-cache.json (inputs cached in "inputs")
+python changelog.py [--config FILE] render    # out/changelog.json + out/ai-data-cache.json -> out/changelog.html
 python changelog.py [--config FILE] all       # every step: extract + build + enrich + render (args go to enrich)
 python changelog.py [--config FILE] all --no-enrich   # extract + build + render, no LLM
 ```
 
 The steps' data lives in `out/changelog.json` (`paths.data`). Each step updates only its own top-level sections and keeps
-the others. The AI results (description, short title and tags per change) are kept apart in `out/cache.json`
-(`paths.cache`), keyed by ticket ID: deleting or rebuilding `out/changelog.json` keeps them, and `enrich` asks the LLM only
+the others. The AI results (description, short title and tags per change) are kept apart in `out/ai-data-cache.json`
+(`paths.aiCache`), keyed by ticket ID: deleting or rebuilding `out/changelog.json` keeps them, and `enrich` asks the LLM only
 about changes the cache does not cover yet. `render` reads both files without changing them: it takes the build sections
 plus the cached AI results of the changes present in the changelog, and generates the HTML.
 
@@ -49,7 +50,7 @@ OpenAI-compatible LLM endpoint. Tracker access is not needed.
    It also reads each release's lineage from git (`releases[].fk`): each release header says where it started (details in its
    tooltip: last release in its history, new commits, releases of the previous head's line it does not include), and the
    release timelines draw a connector from the fork point on the parent line to the first release of each new line.
-5. `python changelog.py --config <cfg> enrich` (optional): MR descriptions and commit messages -> LLM, `llm.workers` (10) in parallel -> `out/cache.json` (`paths.cache`).
+5. `python changelog.py --config <cfg> enrich` (optional): tracker ticket name and description, MR descriptions and commit messages -> LLM, `llm.workers` (10) in parallel -> `out/ai-data-cache.json` (`paths.aiCache`).
    Try `--dry-run <ID>` and `--limit N` first. This sends MR text and commit messages to the LLM endpoint.
 6. `python changelog.py --config <cfg> render`: -> `paths.html` (from `paths.template`). The heading's version range
    (e.g. `1.0.0 → 1.2.0`) is taken from the releases, so the template needs no edit for a new version.
@@ -73,7 +74,8 @@ LLM about new tickets).
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
 | `dedup.*` | release-noise regex, ticket regex, commit type map, subject-match limits |
 | `authors.aliases` | display name for a git author name or email, e.g. `"=": "Bilel Gharbi"`; build warns about names that are not a full name (`authors.validNameRegex`) |
-| `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional; `paths.cache`, the AI results, defaults to `out/cache.json`) |
+| `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional; `paths.aiCache`, the AI results, defaults to `out/ai-data-cache.json`; `paths.trackerCache`, the tracker ticket data, defaults to `out/tracker-data-cache.json`) |
+| `tracker.api` | optional: read each ticket's name and description from the tracker's REST API for the LLM: `url` (`{id}`), `headers` (`${VAR}` from the environment, e.g. the token), `name` and `desc` (dotted JSON paths), `workers` (4) |
 | `llm.*` | endpoint, model, key env variable, prompts, limits, title keywords, component tags (`changeTags`, `maxTags`, `tagsSystemPrompt`) |
 
 ## AI descriptions and short titles (`enrich`)
@@ -101,8 +103,13 @@ For each ticket, `src/enrich.py` gathers, and caches in the `inputs` section of 
 - the GitLab merge requests mentioning the ID (`glab mr list --all --search <ID>`, run in `repo`)
 - the full commit messages (subject and body) of the ticket's commits (truncated to `llm.maxTextChars`)
 
+and, when `tracker.api` is set, the ticket's name and description from the issue tracker, cached in
+`out/tracker-data-cache.json` (`paths.trackerCache`; `python changelog.py tracker` loads every ticket up front, `enrich`
+loads the ones it needs). The token comes from the environment variable named in `tracker.api.headers`. Tickets already
+in the AI cache keep their text: `enrich --force` writes it again with the tracker data.
+
 It calls `POST <llm.baseUrl>/chat/completions` (OpenAI-compatible) and stores `{desc, model, at, inputs}` under the ticket ID
-in `out/cache.json` (`paths.cache`), saving after each ticket. The hover card on each change shows it with an `AI` badge. The card also lists the change's authors, taken from the git history by `extract` (`%aN`, `.mailmap` applied).
+in `out/ai-data-cache.json` (`paths.aiCache`), saving after each ticket. The hover card on each change shows it with an `AI` badge. The card also lists the change's authors, taken from the git history by `extract` (`%aN`, `.mailmap` applied).
 
 Example: `${LLM_BASE_URL:-localhost:8080/v1}`, model `auto` (`${VAR}` / `${VAR:-default}` are read from the environment;
 `http://` is added when no scheme is given). An API key is sent only if the env variable named by `llm.apiKeyEnv` is set.

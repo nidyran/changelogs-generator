@@ -38,17 +38,17 @@ class UpdateDocTest(unittest.TestCase):
 
 
 class CacheTest(unittest.TestCase):
-    """The AI results live in their own file (paths.cache, default out/cache.json), apart from the data file."""
+    """The AI results live in their own file (paths.aiCache, default out/ai-data-cache.json), apart from the data file."""
     setUp, tearDown = UpdateDocTest.setUp, UpdateDocTest.tearDown
 
     def test_missing_cache_is_empty(self):
         self.assertEqual(common.load_cache(self.cfg), {})
 
     def test_default_path(self):
-        self.assertEqual(common.cache_path(self.cfg), os.path.join(self.d.name, "out/cache.json"))
+        self.assertEqual(common.cache_path(self.cfg), os.path.join(self.d.name, "out/ai-data-cache.json"))
 
     def test_configured_path(self):
-        self.cfg["paths"]["cache"] = "ai/results.json"
+        self.cfg["paths"]["aiCache"] = "ai/results.json"
         self.assertEqual(common.cache_path(self.cfg), os.path.join(self.d.name, "ai/results.json"))
 
     def test_saved_apart_from_data(self):

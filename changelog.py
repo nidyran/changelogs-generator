@@ -1,9 +1,10 @@
 """Changelog engine entry point. Every setting comes from one JSON config file.
 
-  python changelog.py [--config FILE] extract        git tags/branches          -> paths.git
-  python changelog.py [--config FILE] build          sources                    -> paths.changelog (no LLM text)
-  python changelog.py [--config FILE] enrich [args]  LLM descriptions           -> paths.ai
-  python changelog.py [--config FILE] render         changelog + ai             -> paths.enriched, then paths.html
+  python changelog.py [--config FILE] extract        git tags/branches          -> paths.data ("git")
+  python changelog.py [--config FILE] build          sources                    -> paths.data (no LLM text)
+  python changelog.py [--config FILE] tracker [args] tracker ticket names/descs -> paths.trackerCache (enrich also loads them)
+  python changelog.py [--config FILE] enrich [args]  LLM descriptions           -> paths.aiCache
+  python changelog.py [--config FILE] render         paths.data + paths.aiCache -> paths.html
   python changelog.py [--config FILE] all [args]     extract, build, enrich, render; args go to enrich
   python changelog.py [--config FILE] all --no-enrich  extract, build, render (no LLM)
 
@@ -13,7 +14,7 @@ FILE defaults to config.local.json next to this script when it exists (your sett
 import os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-STEPS = {"extract": "extract.py", "build": "build.py", "enrich": "enrich.py", "render": "render.py"}
+STEPS = {"extract": "extract.py", "build": "build.py", "tracker": "tracker.py", "enrich": "enrich.py", "render": "render.py"}
 
 args = sys.argv[1:]
 env = dict(os.environ)

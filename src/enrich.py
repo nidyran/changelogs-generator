@@ -1,11 +1,11 @@
-"""Step 3: write an AI description and title for each ticket into the cache file (paths.cache, default out/cache.json),
+"""Step 3: write an AI description and title for each ticket into the AI cache (paths.aiCache, default out/ai-data-cache.json),
 keyed by ticket ID. It reads the releases and entries sections of paths.data but never changes them; render.py merges
 both into the page. Changes already in the cache are not sent to the LLM again (unless forced).
 
-For each ticket it gathers two inputs, cached in the "inputs" section of paths.data:
-  - the GitLab merge request(s) whose title or description mention the ID (glab, run in the repo)
-  - the full commit messages (subject and body) of the ticket's commits (git log, truncated to llm.maxTextChars)
-The issue tracker is never read or called; the page only links to the ticket.
+For each ticket it gathers three inputs:
+  - the GitLab merge request(s) whose title or description mention the ID (glab, run in the repo), cached in "inputs"
+  - the full commit messages (subject and body) of the ticket's commits (git log, truncated to llm.maxTextChars), same
+  - the ticket's name and description from the issue tracker (tracker.py, when tracker.api is set), cached in paths.trackerCache
 Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl in config.json, key in the env
 variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under cache[<ID>], plus the short title (title) and the
 component tags (tags: 1 to llm.maxTags names from llm.changeTags). The ticketless changes the page lists (releases without
@@ -16,17 +16,19 @@ Usage:
   python src/enrich.py ABC-123 ...     # only these tickets
   options: --force (redo existing), --force-titles, --force-tags, --no-titles, --no-tags,
            --limit N, --dry-run (gather inputs and print the prompt, no LLM call),
-           --refresh-inputs (ignore the input cache), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U
+           --refresh-inputs (ignore the input and tracker caches), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U
 """
 import argparse, concurrent.futures, datetime, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, save, load_doc, load_cache, save_cache, valid_text
+from common import config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text
+from tracker import Tracker
 
 CFG = config()
 LLM = CFG["llm"]
 REPO = CFG["repo"]
 
 SYSTEM = LLM["systemPrompt"]
+TRACKER_NAME = (CFG.get("tracker") or {}).get("name") or "Tracker"
 
 
 def run(args, cwd=REPO, timeout=60):
@@ -69,8 +71,16 @@ def inputs(doc, tid, commits, refresh):
     return data
 
 
+def tracker_part(inp, desc=True):
+    """The ticket as written in the issue tracker (tracker.py): its name, and its description unless desc is False."""
+    t = inp.get("tracker")
+    if not t:
+        return []
+    return [f"{TRACKER_NAME} ticket: {t['name']}" + (f"\n{t['desc'] or '(no description)'}" if desc else "")]
+
+
 def prompt(ticket, inp):
-    p = [f"Current one-line title: {ticket['ti']}", f"Type: {ticket['t']}"]
+    p = [f"Current one-line title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
     for m in inp.get("mrs") or []:
         p.append(f"Merge request !{m['iid']} ({m['state']}): {m['title']}\n{m['description'] or '(no description)'}")
     if inp.get("messages"):
@@ -96,7 +106,7 @@ def title_ok(t):
 
 
 def title_prompt(ticket, inp, desc):
-    p = [f"Current title: {ticket['ti']}", f"Type: {ticket['t']}"]
+    p = [f"Current title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
     if inp.get("messages"): p.append("Commit messages:\n" + inp["messages"])
     p += [f"Merge request title: {m['title']}" for m in inp.get("mrs") or []]
     if desc: p.append("Description of the change:\n" + desc)
@@ -157,7 +167,7 @@ def parse_tags(text):
 
 
 def tags_prompt(ticket, inp):
-    p = [f"Title: {ticket['ti']}", f"Type: {ticket['t']}"]
+    p = [f"Title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
     if inp.get("messages"): p.append("Commit messages:\n" + inp["messages"])
     p += [f"Merge request title: {m['title']}" for m in inp.get("mrs") or []]
     return "\n\n".join(p)
@@ -252,17 +262,24 @@ def main():
     if a.limit: todo = todo[:a.limit]
     print(f"{len(todo)} change(s) to do: {sum(need_desc(t['id']) for t in todo)} description(s), "
           f"{sum(need_title(t['id']) for t in todo)} short title(s), {sum(need_tags(t['id']) for t in todo)} tag set(s); "
-          f"{len(ai)} change(s) with AI text in {CFG['paths'].get('cache', 'out/cache.json')}", flush=True)
+          f"{len(ai)} change(s) with AI text in {os.path.relpath(cache_path(CFG))}", flush=True)
 
     lock = LOCK
+    trk = Tracker(CFG, a.refresh_inputs)
     done = dict(desc=0, title=0, tags=0, failed=0, skipped=0)
 
     def one(n, t):
         i = t["id"]
         inp = inputs(data, i, commits.get(i, []), a.refresh_inputs)
+        try:
+            inp = dict(inp, tracker=trk.get(i))
+        except RuntimeError as e:  # tracker unreachable after retries: the ticket waits for the next run
+            with lock: print(f"  {e}", flush=True); done["failed"] += 1
+            return
         nd, nt, ng = need_desc(i), need_title(i), need_tags(i)
         with lock:
-            print(f"[{n}/{len(todo)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s); "
+            print(f"[{n}/{len(todo)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
+                  + (f", {TRACKER_NAME} ticket" if inp["tracker"] else "") + "; "
                   + " + ".join(w for w, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
             if a.dry_run:
                 if nd: print(prompt(t, inp)[:2000])
@@ -271,7 +288,7 @@ def main():
                 if ng: print("--- tags prompt" + (" (uses the short title written first)" if nt else "") + ":\n"
                              + tags_prompt(dict(t, ti=(ai.get(i) or {}).get("title") or t["ti"]), inp)[:2000])
         if a.dry_run: return
-        if not inp["mrs"] and not inp.get("messages"):
+        if not inp["mrs"] and not inp.get("messages") and not inp["tracker"]:
             with lock: print(f"  {i}: no inputs, skipped", flush=True); done["skipped"] += 1
             return
         rec = dict(ai.get(i) or {})

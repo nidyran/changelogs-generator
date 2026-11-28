@@ -18,6 +18,8 @@ class ExampleConfigTest(unittest.TestCase):
             re.compile(rx, re.I)  # the page compiles the same source with RegExp(rx, "i")
         self.assertTrue(self.cfg["llm"]["changeTags"])
         self.assertIn("trackerNotes", self.cfg["paths"])
+        self.assertIn("{id}", self.cfg["tracker"]["api"]["url"])
+        self.assertEqual({"aiCache", "trackerCache"} - set(self.cfg["paths"]), set())
 
     def test_no_product_names_in_code(self):
         """The engine names no product or tracker: those come from the config."""

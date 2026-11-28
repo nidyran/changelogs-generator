@@ -1,6 +1,6 @@
-"""Step 4: generate the HTML page from paths.data and paths.cache, which it reads but never changes.
+"""Step 4: generate the HTML page from paths.data and paths.aiCache, which it reads but never changes.
 
-  paths.data (build sections) + paths.cache (LLM descriptions, short titles and tags)
+  paths.data (build sections) + paths.aiCache (LLM descriptions, short titles and tags)
       -> page data: the build sections, "ai" for the changelog's tickets, ticket titles replaced by the AI short titles
       -> paths.html (template with /*DATA*/null replaced by the page data; the "git" and "inputs" sections are left out)
 """
