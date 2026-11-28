@@ -1,0 +1,137 @@
+{
+  "repo": "C:/projects/platform/platform-backend",
+  "gitlabUrl": "https://gitlab.proxym-group.net/bankerise-platform/platform-backend",
+  "glab": "glab",
+  "clickupTeamId": "37265841",
+  "clickupTaskUrl": "https://app.clickup.com/t/{team}/{id}",
+  "clickupExemptPrefixes": [
+    "ORA-"
+  ],
+  "versions": {
+    "tagGlob": "4.*",
+    "tagRegex": "4\\.\\d+\\.\\d+(\\.\\d{8})?",
+    "firstFrom": "4.0.0-ALPHA1",
+    "supportBranches": [
+      {
+        "line": "4.0",
+        "branch": "origin/support/4.0.x"
+      },
+      {
+        "line": "4.1",
+        "branch": "origin/support/4.1.x"
+      },
+      {
+        "line": "4.2",
+        "branch": "origin/support/4.2.x"
+      },
+      {
+        "line": "4.3",
+        "branch": "origin/support/4.3.x"
+      },
+      {
+        "line": "4.4",
+        "branch": "origin/support/4.4.x"
+      }
+    ],
+    "develop": {
+      "version": "4.5.0 (unreleased)",
+      "line": "4.5.x",
+      "from": "4.4.2",
+      "ref": "develop"
+    },
+    "closedLines": {
+      "4.0.x": "4.0.x is no longer supported: no further releases or fixes."
+    }
+  },
+  "dedup": {
+    "noiseRegex": "(maven-release-plugin|^merge |^merged |bump (the )?version|prepare (for )?(next )?(development|release)|^release[ :/-]|chore\\(release\\)|update (project )?version|set version|^v?\\d+\\.\\d+\\.\\d+(-snapshot)?$|^wip\\b)",
+    "ticketRegex": "\\b([A-Z][A-Z0-9]+-\\d+)\\b",
+    "subjectMinWords": 3,
+    "subjectMaxDays": 120,
+    "commitTypes": {
+      "feat": "feature",
+      "feature": "feature",
+      "fix": "fix",
+      "bugfix": "fix",
+      "hotfix": "fix",
+      "perf": "improvement",
+      "refactor": "improvement",
+      "improve": "improvement",
+      "improvement": "improvement",
+      "enhancement": "improvement",
+      "docs": "chore",
+      "chore": "chore",
+      "build": "chore",
+      "ci": "chore",
+      "test": "chore",
+      "tests": "chore",
+      "style": "chore",
+      "revert": "fix"
+    }
+  },
+  "authors": {
+    "aliases": {
+      "=": "Bilel Gharbi",
+      "houssem.gran": "Houssem Gran",
+      "abderrahmen.ben-nasr": "Abderrahmen Ben Nasr",
+      "hachem.ben-amor": "Hachem Ben Amor",
+      "Ons.Belkhouja": "Ons Belkhouja",
+      "ali.blkadhi": "Ali Blkadhi",
+      "ahmedlahioueluserproxym": "Ahmed Lahiouel",
+      "abderrahmen.boubaker": "Abderrahmen Boubaker",
+      "tariqproxym": "Tariq Jebreen - Needs mapping",
+      "AyoubSayah": "Ayoub Sayah",
+      "mohamed.iben-el-abed": "Mohamed Iben El Abed",
+      "maybenrjebstudent-sudo": "May Ben Rjeb"
+    },
+    "validNameRegex": "^[^\\W\\d_]+(?:['-][^\\W\\d_]+)*(?: [^\\W\\d_]+(?:['-][^\\W\\d_]+)*)+$"
+  },
+  "paths": {
+    "data": "out/changelog.json",
+    "clickup": "out/clickup.json",
+    "template": "template/changelog.html",
+    "html": "out/changelog.html"
+  },
+  "llm": {
+    "baseUrl": "${HTTP_HOSTNAME:-localhost}:3002/v1",
+    "model": "auto",
+    "apiKeyEnv": "FREELLMAPI_KEY",
+    "temperature": 0.2,
+    "delaySeconds": 3,
+    "maxTextChars": 4000,
+    "systemPrompt": "You write release-note entries for Bankerise, a digital banking platform. From the inputs given (GitLab merge request descriptions and the commit messages), write 2 to 4 plain sentences for an integrator reading the changelog: what changed, why it matters, and anything they must do when upgrading (configuration, migration, API change). Use only facts present in the inputs; if they are thin, say less. No headings, no bullet points, no ticket IDs, no markdown.",
+    "workers": 10,
+    "titleSystemPrompt": "You write the title of one release-note entry for Bankerise, a digital banking platform. The current title comes from a commit subject; use it with the commit messages, merge requests and description to say precisely what changed. Every title follows the same pattern:\n<Keyword> <Module>: <what changed>\n- Keyword: exactly one of the words below, chosen from what the change does (the change type is a hint):\n{keywords}\n- Module: the platform area touched, in Title Case, 1 to 3 words (for example Lookups, Back Office, Gateway, Forms, Segments, Process Engine, Message Center)\n- What changed: a full, specific phrase for an integrator, in correct English (for a fix: what now works)\nExample: Fix Lookups: saving a value in a simple lookup works and the Add new button stays visible\nReply with the title only, on one line. No ticket IDs, no commit-type prefixes, no quotes, no trailing period, no markdown.",
+    "titleMaxChars": 110,
+    "replaceTitles": true,
+    "titleKeywords": {
+      "Add": "a new capability, screen, endpoint or option",
+      "Fix": "a bug fix; say what now works",
+      "Improve": "an existing behaviour made better (usability, messages, validation, logging)",
+      "Speed up": "a performance gain",
+      "Secure": "a security fix or hardening",
+      "Upgrade": "a dependency, framework or version bump",
+      "Configure": "a new or changed configuration property or default",
+      "Migrate": "a database or data migration (Liquibase, scripts)",
+      "Refactor": "an internal restructuring without behaviour change",
+      "Remove": "a removed or deprecated feature, option or code",
+      "Revert": "a change that was undone",
+      "Document": "documentation only",
+      "Test": "tests only",
+      "Build": "build, packaging or CI only"
+    },
+    "changeTags": {
+      "backend": "platform backend services: business modules, REST APIs, security, persistence, database migrations, build and dependencies",
+      "gateway": "the admin and front API gateways: routing, sessions, headers, CORS, application detection",
+      "message center": "the Message Center service: notifications, email, SMS, push, inbox, message templates",
+      "flowable": "the Flowable engine: BPMN processes, user tasks, DMN decision tables, process deployment and execution",
+      "bankerise studio": "Bankerise Studio, the modeler where processes, forms and decision tables are designed",
+      "form.io": "Form.io forms: form definitions, components, rendering and submission",
+      "customer service agent": "the Customer Service Application (CSA) used by bank agents: agent tasks, customer 360, agent screens",
+      "ebanking": "the customer-facing e-banking web and mobile apps and the APIs they call"
+    },
+    "maxTags": 3,
+    "tagsSystemPrompt": "You classify one release-note entry of Bankerise, a digital banking platform, by the platform components it changes. Read the title, the commit messages and the merge requests, and pick the components the change touches, most affected first, from this list:\n{tags}\nReply with the component names only, exactly as written above, separated by commas, on one line (at most {max}). No other text.",
+    "retries": 3
+  }
+}

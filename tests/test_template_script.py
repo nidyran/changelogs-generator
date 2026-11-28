@@ -1,0 +1,108 @@
+import json, os, re, shutil, subprocess, tempfile, unittest
+
+TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "template", "changelog.html")
+
+
+class TemplateScriptTest(unittest.TestCase):
+    """A syntax error in the page script leaves the whole page empty: check every <script> block with `node --check`."""
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_scripts_parse(self):
+        html = open(TEMPLATE, encoding="utf-8").read()
+        scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+        self.assertTrue(scripts)
+        with tempfile.TemporaryDirectory() as d:
+            for i, js in enumerate(scripts):
+                f = os.path.join(d, f"script{i}.js")
+                open(f, "w", encoding="utf-8").write(js)
+                r = subprocess.run(["node", "--check", f], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_lineage_text(self):
+        """The release header shows one short line; the details go to the tooltip."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const plural=[\s\S]*?\nfunction lineage\(r\)\{[\s\S]*?</div>`\}", html).group(0)
+        js = src + """
+const esc=s=>String(s);
+const fork={v:"4.4.0",frm:"4.3.12",to:"4.4.0",fk:{sha:"55d2c0721c",date:"2026-05-15",base:"4.3.3",after:356,ahead:76,behind:99,missing:["4.3.4 – 4.3.12"]}};
+const anc={v:"4.3.12",frm:"4.3.11",to:"4.3.12",fk:{sha:"4e61d0b07e",date:"2026-09-17",base:"4.3.11",after:0,ahead:42,behind:0,missing:[]}};
+console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage({v:"x"})]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line, tip, anc, none = json.loads(r.stdout)
+        self.assertIn("Started at <code>55d2c07</code> (2026-05-15) on the history of <b>4.3.12</b></div>", line)
+        self.assertNotIn("Not included", line.split(">", 1)[1])  # visible text only; the tooltip has it
+        self.assertEqual(tip.split("\n"), ["Fork point: git merge-base 4.3.12 4.4.0", "Last release in its history: 4.3.3 + 356 commits",
+                                           "76 new commits", "Not included: 4.3.4 – 4.3.12, 99 commits of 4.3.12 (their fixes show here only if ported)"])
+        self.assertIn("Started from <b>4.3.11</b></div>", anc)
+        self.assertEqual(none, "")
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_active_unreleased_card_on_top(self):
+        """In the columns view an unreleased card of an active line heads its column at the newest date; a closed line's does not."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const TOP=.*\n for\(const l in lineCards\).*\n", html).group(0)
+        js = """
+const D={releases:[{v:"4.1.13",line:"4.1.x",date:"2026-10-05"},{v:"4.1.x (unreleased)",line:"4.1.x",date:"2026-11-23",un:true},
+ {v:"4.2.x (unreleased)",line:"4.2.x",date:"2026-11-26",un:true},{v:"4.0.3",line:"4.0.x",date:"2023-07-12"},
+ {v:"4.0.x (unreleased)",line:"4.0.x",date:"2023-09-06",un:true}]};
+const CLOSED={"4.0.x":"closed"},lineCards={};
+D.releases.forEach(r=>(lineCards[r.line]=lineCards[r.line]||[]).push({r}));
+""" + src + """
+console.log(JSON.stringify(Object.fromEntries(Object.values(lineCards).flat().map(c=>[c.r.v,[c.lo,c.hi]]))));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = json.loads(r.stdout)
+        self.assertEqual(rows["4.1.x (unreleased)"], ["2026-10-05", "2026-11-26"])  # last commit 11-23, shown on top
+        self.assertEqual(rows["4.2.x (unreleased)"][1], "2026-11-26")
+        self.assertEqual(rows["4.0.x (unreleased)"][1], "2023-09-06")  # closed line: stays at its last commit
+        self.assertEqual(rows["4.1.13"], ["0000", "2026-10-05"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_timeline_labels_fit(self):
+        """Timeline labels stay inside the track; one that would overlap the label kept on its right is hidden."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"function fitLabels\(.*\n.*\n", html).group(0)
+        js = src + """
+console.log(JSON.stringify([fitLabels([{l:0,r:30},{l:20,r:50},{l:100,r:130},{l:180,r:230}],0,200),
+                            fitLabels([{l:-10,r:20}],0,200)]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        crowded, left = json.loads(r.stdout)
+        self.assertEqual([(f["dx"], f["show"]) for f in crowded], [(0, False), (0, True), (0, True), (-30, True)])
+        self.assertEqual((left[0]["dx"], left[0]["show"]), (10, True))  # pulled inside the left edge
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_title_range_from_data(self):
+        """The page title's version range comes from the releases: lowest tag -> newest tag or snapshot."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const vnum=.*\nconst cmp=.*\n", html).group(0) + re.search(r"const range=.*\n.*\n", html).group(0)
+        js = src + """
+console.log(JSON.stringify([range([{v:"4.3.4.23102025"},{v:"4.0.0"},{v:"4.0.x (unreleased)",un:true,snap:"Never released (line closed)"},
+  {v:"4.5.x (unreleased)",un:true,snap:"4.5.0-SNAPSHOT"},{v:"4.4.2"}]),range([{v:"x",un:true,snap:"Never released"}])]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), ["4.0.0 → 4.5.0", ""])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_tags_of_a_change(self):
+        """A change shows the AI tags of its tickets, or of its commit when it has no ticket; a merged item shows them all once."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const tagsOf=.*\n", html).group(0)
+        js = """const AI={"A-1":{tags:["backend","gateway"]},"A-2":{tags:["gateway","flowable"]},"commit:abc":{tags:["ebanking"]}};
+""" + src + """
+console.log(JSON.stringify([tagsOf({ids:[{id:"A-1"}]}),tagsOf({ids:[],c:"abc"}),tagsOf({ids:[{id:"A-9"}]}),
+  tagsOf({ids:[{id:"A-1"},{id:"A-2"}],merged:[{ids:[{id:"A-1"}]},{ids:[{id:"A-2"}]},{ids:[],c:"abc"}]})]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [["backend", "gateway"], ["ebanking"], [], ["backend", "gateway", "flowable", "ebanking"]])
+
+    def test_no_fixed_version_range(self):
+        """The template carries no hard-coded version range in its title or heading."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        self.assertIsNone(re.search(r"<(title|h1)[^>]*>[^<]*\d+\.\d+\.\d+", html))
+
+
+if __name__ == "__main__":
+    unittest.main()
