@@ -4,7 +4,8 @@
   python changelog.py [--config FILE] build          sources                    -> paths.changelog (no LLM text)
   python changelog.py [--config FILE] enrich [args]  LLM descriptions           -> paths.ai
   python changelog.py [--config FILE] render         changelog + ai             -> paths.enriched, then paths.html
-  python changelog.py [--config FILE] all            extract, build, render
+  python changelog.py [--config FILE] all [args]     extract, build, enrich, render; args go to enrich
+  python changelog.py [--config FILE] all --no-enrich  extract, build, render (no LLM)
 
 FILE defaults to config.local.json next to this script when it exists (your settings, git-ignored), else config.json
 (the example); paths in it are relative to the config file's folder.
@@ -22,12 +23,15 @@ elif not env.get("CHANGELOG_CONFIG") and os.path.exists(os.path.join(ROOT, "conf
     env["CHANGELOG_CONFIG"] = os.path.join(ROOT, "config.local.json")
 if not args or args[0] not in (*STEPS, "all"):
     sys.exit(__doc__)
-steps = ["extract", "build", "render"] if args[0] == "all" else [args[0]]
+steps, rest = [args[0]], args[1:]
+if args[0] == "all":  # every step in one command; its arguments are enrich's, --no-enrich skips the LLM step
+    steps = ["extract", "build", "render"] if "--no-enrich" in rest else ["extract", "build", "enrich", "render"]
+    rest = [a for a in rest if a != "--no-enrich"]
 print(f"config: {env.get('CHANGELOG_CONFIG') or os.path.join(ROOT, 'config.json')}", flush=True)
 for n, s in enumerate(steps, 1):
     print(f"== [{n}/{len(steps)}] {s}", flush=True)
     t0 = time.monotonic()
-    rc = subprocess.call([sys.executable, "-I", "-u", os.path.join(ROOT, "src", STEPS[s]), *args[1:]], cwd=ROOT, env=env)
+    rc = subprocess.call([sys.executable, "-I", "-u", os.path.join(ROOT, "src", STEPS[s]), *(rest if s in (args[0], "enrich") else [])], cwd=ROOT, env=env)
     print(f"== {s} {'failed (exit ' + str(rc) + ')' if rc else 'done'} in {time.monotonic() - t0:.1f}s", flush=True)
     if rc: sys.exit(rc)
 

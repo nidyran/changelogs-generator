@@ -117,8 +117,8 @@ Hovering a change shows its card: ticket links, commits, the authors of the tick
 
 ## Shortcuts and updates
 
-- `python changelog.py --config <cfg> all` = extract + build + render (no enrich)
-- later updates: `all`, then `enrich` (only new tickets), then `render`
+- `python changelog.py --config <cfg> all` = extract + build + enrich + render; args after `all` go to enrich; `all --no-enrich` skips the LLM
+- later updates: `all` again (enrich only asks the LLM about new tickets)
 
 ## Progress output
 

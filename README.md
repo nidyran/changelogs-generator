@@ -17,7 +17,8 @@ python changelog.py [--config FILE] extract   # git tags, support branches, deve
 python changelog.py [--config FILE] build     # git section -> meta, releases, entries, review in out/changelog.json
 python changelog.py [--config FILE] enrich    # LLM descriptions and titles -> "ai" (inputs cached in "inputs")
 python changelog.py [--config FILE] render    # out/changelog.json -> out/changelog.html
-python changelog.py [--config FILE] all       # extract + build + render
+python changelog.py [--config FILE] all       # every step: extract + build + enrich + render (args go to enrich)
+python changelog.py [--config FILE] all --no-enrich   # extract + build + render, no LLM
 ```
 
 All data lives in one file, `out/changelog.json` (`paths.data`). Each step updates only its own top-level sections
@@ -53,7 +54,9 @@ OpenAI-compatible LLM endpoint. Tracker access is not needed.
    (e.g. `1.0.0 → 1.2.0`) is taken from the releases, so the template needs no edit for a new version.
 7. Open `out/changelog.html`.
 
-`all` runs extract, build and render, but not `enrich`. Later updates: `all`, then `enrich` (new tickets only), then `render`.
+`all` runs every step (extract, build, enrich, render) in one command and stops at the first failure; arguments after it go
+to `enrich` (e.g. `all --workers 30`). `all --no-enrich` skips the LLM step. Later updates: `all` again (enrich only asks the
+LLM about new tickets).
 
 ## Config (`config.json`)
 
