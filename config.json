@@ -66,6 +66,7 @@
   },
   "paths": {
     "data": "out/changelog.json",
+    "cache": "out/cache.json",
     "trackerNotes": "out/tracker-notes.json",
     "template": "template/changelog.html",
     "html": "out/changelog.html"

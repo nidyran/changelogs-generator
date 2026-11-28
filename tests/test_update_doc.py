@@ -37,5 +37,33 @@ class UpdateDocTest(unittest.TestCase):
         self.assertEqual(common.load_doc(self.cfg), {"git": {"v": 2}, "ai": {"A-1": {}}})
 
 
+class CacheTest(unittest.TestCase):
+    """The AI results live in their own file (paths.cache, default out/cache.json), apart from the data file."""
+    setUp, tearDown = UpdateDocTest.setUp, UpdateDocTest.tearDown
+
+    def test_missing_cache_is_empty(self):
+        self.assertEqual(common.load_cache(self.cfg), {})
+
+    def test_default_path(self):
+        self.assertEqual(common.cache_path(self.cfg), os.path.join(self.d.name, "out/cache.json"))
+
+    def test_configured_path(self):
+        self.cfg["paths"]["cache"] = "ai/results.json"
+        self.assertEqual(common.cache_path(self.cfg), os.path.join(self.d.name, "ai/results.json"))
+
+    def test_saved_apart_from_data(self):
+        common.update_doc(self.cfg, releases=[{"v": "4.0.0"}])
+        common.save_cache(self.cfg, {"A-1": {"desc": "x", "title": "Fix A: y", "tags": ["api"]}})
+        self.assertEqual(common.load_cache(self.cfg), {"A-1": {"desc": "x", "title": "Fix A: y", "tags": ["api"]}})
+        self.assertNotIn("ai", common.load_doc(self.cfg))
+
+    def test_survives_rebuilt_data_file(self):
+        common.save_cache(self.cfg, {"A-1": {"desc": "x"}})
+        common.update_doc(self.cfg, git={"v": 1})
+        os.remove(self.file)  # data file deleted, then rebuilt from scratch
+        common.update_doc(self.cfg, git={"v": 2})
+        self.assertEqual(common.load_cache(self.cfg), {"A-1": {"desc": "x"}})
+
+
 if __name__ == "__main__":
     unittest.main()

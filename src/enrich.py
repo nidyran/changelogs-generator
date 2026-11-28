@@ -1,14 +1,15 @@
-"""Step 3: write an AI description and title for each ticket into the "ai" section of paths.data, keyed by ticket ID.
-It reads the releases and entries sections but never changes them; render.py merges both into the page.
+"""Step 3: write an AI description and title for each ticket into the cache file (paths.cache, default out/cache.json),
+keyed by ticket ID. It reads the releases and entries sections of paths.data but never changes them; render.py merges
+both into the page. Changes already in the cache are not sent to the LLM again (unless forced).
 
 For each ticket it gathers two inputs, cached in the "inputs" section of paths.data:
   - the GitLab merge request(s) whose title or description mention the ID (glab, run in the repo)
   - the full commit messages (subject and body) of the ticket's commits (git log, truncated to llm.maxTextChars)
 The issue tracker is never read or called; the page only links to the ticket.
 Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl in config.json, key in the env
-variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under ai[<ID>], plus the short title (title) and the
+variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under cache[<ID>], plus the short title (title) and the
 component tags (tags: 1 to llm.maxTags names from llm.changeTags). The ticketless changes the page lists (releases without
-tickets) get tags only, under ai["commit:<sha>"].
+tickets) get tags only, under cache["commit:<sha>"].
 
 Usage:
   python src/enrich.py                 # every ticket without a description, title or tags (and untagged ticketless changes)
@@ -19,7 +20,7 @@ Usage:
 """
 import argparse, concurrent.futures, datetime, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, save, load_doc, valid_text
+from common import config, path, save, load_doc, load_cache, save_cache, valid_text
 
 CFG = config()
 LLM = CFG["llm"]
@@ -226,7 +227,7 @@ def main():
     if "releases" not in data:
         sys.exit(f"no releases in {CFG['paths']['data']}: run build first")
     ap_ = path(CFG, "data")
-    ai = data.setdefault("ai", {})
+    ai = load_cache(CFG)
     commits = {}
     for e in data["entries"]:
         for k in e["k"]:
@@ -251,7 +252,7 @@ def main():
     if a.limit: todo = todo[:a.limit]
     print(f"{len(todo)} change(s) to do: {sum(need_desc(t['id']) for t in todo)} description(s), "
           f"{sum(need_title(t['id']) for t in todo)} short title(s), {sum(need_tags(t['id']) for t in todo)} tag set(s); "
-          f"{len(ai)} change(s) with AI text in {CFG['paths']['data']}", flush=True)
+          f"{len(ai)} change(s) with AI text in {CFG['paths'].get('cache', 'out/cache.json')}", flush=True)
 
     lock = LOCK
     done = dict(desc=0, title=0, tags=0, failed=0, skipped=0)
@@ -292,11 +293,11 @@ def main():
         except BaseException as e:  # complete() exits on a hard failure; keep the other workers going
             with lock: print(f"  {i}: failed: {e}", flush=True); done["failed"] += 1
             if rec != (ai.get(i) or {}):  # keep what was written before the failed call
-                with lock: ai[i] = rec; save(ap_, data)
+                with lock: ai[i] = rec; save_cache(CFG, ai); save(ap_, data)
             return
         with lock:
             ai[i] = rec
-            save(ap_, data)  # after each ticket, so a stopped run keeps its progress
+            save_cache(CFG, ai); save(ap_, data)  # after each ticket, so a stopped run keeps its progress (AI text, inputs)
             done["desc"] += nd; done["title"] += bool(nt and rec.get("title")); done["tags"] += bool(ng and rec.get("tags"))
             if nt: print(f"  {i}: {t['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
             if ng and rec.get("tags"): print(f"  {i}: tags: {', '.join(rec['tags'])}", flush=True)

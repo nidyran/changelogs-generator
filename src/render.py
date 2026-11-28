@@ -1,12 +1,12 @@
-"""Step 4: generate the HTML page from paths.data, which it reads but never changes.
+"""Step 4: generate the HTML page from paths.data and paths.cache, which it reads but never changes.
 
-  paths.data (build sections + "ai" section of LLM descriptions and short titles)
+  paths.data (build sections) + paths.cache (LLM descriptions, short titles and tags)
       -> page data: the build sections, "ai" for the changelog's tickets, ticket titles replaced by the AI short titles
       -> paths.html (template with /*DATA*/null replaced by the page data; the "git" and "inputs" sections are left out)
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, log, ai_coverage, load_doc, valid_text
+from common import config, path, log, ai_coverage, load_doc, load_cache, valid_text
 from enrich import title_issues, TITLE_MAX, TAGS
 
 CFG = config()
@@ -14,7 +14,7 @@ doc = load_doc(CFG)
 if "releases" not in doc:
     sys.exit(f"no releases in {CFG['paths']['data']}: run build first")
 data = {k: doc[k] for k in ("meta", "releases", "entries", "review", "sources") if k in doc}
-ai = doc.get("ai", {})
+ai = load_cache(CFG)
 log(f"changelog: {len(data['releases'])} releases, {len(data['entries'])} changes; AI descriptions on file: {len(ai)}")
 
 ids = {t["id"] for r in data["releases"] for t in r["tickets"]}

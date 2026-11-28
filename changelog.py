@@ -39,9 +39,9 @@ for n, s in enumerate(steps, 1):
 if steps[-1] != "render":
     os.environ.update(env)
     sys.path.insert(0, os.path.join(ROOT, "src"))
-    from common import config, path, newer_inputs
+    from common import config, path, cache_path, newer_inputs
     cfg = config()
-    newer = newer_inputs(path(cfg, "html"), [path(cfg, k) for k in ("data", "template")])
+    newer = newer_inputs(path(cfg, "html"), [path(cfg, k) for k in ("data", "template")] + [cache_path(cfg)])
     if newer:
         print(f"WARNING: {cfg['paths']['html']} is older than " + ", ".join(os.path.relpath(p, ROOT) for p in newer)
               + "; run: python changelog.py render", flush=True)

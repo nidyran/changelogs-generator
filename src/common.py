@@ -68,7 +68,9 @@ def newer_inputs(output, inputs):
 
 
 # One data file (paths.data) holds every step's output, each under its own top-level keys:
-#   extract -> git; build -> meta, releases, entries, review, sources; enrich -> ai, inputs
+#   extract -> git; build -> meta, releases, entries, review, sources; enrich -> inputs
+# The AI results (description, short title, tags per change) live apart, in the cache file (paths.cache): rebuilding or
+# deleting the data file keeps them, and enrich asks the LLM only about changes the cache does not cover.
 # A step updates only its keys and keeps the rest of the file.
 def load_doc(cfg):
     return load(path(cfg, "data"), {})
@@ -80,6 +82,20 @@ def update_doc(cfg, **sections):
     doc.update(sections)
     save(path(cfg, "data"), doc)
     return doc
+
+
+def cache_path(cfg):
+    """The AI results file: paths.cache, else out/cache.json, relative to the config file's folder."""
+    return os.path.join(os.path.dirname(config_path()), cfg["paths"].get("cache", "out/cache.json"))
+
+
+def load_cache(cfg):
+    """AI results keyed by ticket ID (or "commit:<sha>"): {desc, title, tags, models, dates}; {} when there is no cache yet."""
+    return load(cache_path(cfg), {})
+
+
+def save_cache(cfg, ai):
+    save(cache_path(cfg), ai)
 
 
 def valid_text(s):

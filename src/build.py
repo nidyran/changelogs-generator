@@ -1,6 +1,6 @@
 """Step 2: from the "git" section and optional issue-tracker release notes (a local file, never fetched), update the
-meta, releases, entries, review and sources sections of paths.data. The "ai" and "inputs" sections written by
-enrich.py are kept as they are.
+meta, releases, entries, review and sources sections of paths.data. The "inputs" section written by enrich.py is
+kept as it is; its AI results live in the cache file (paths.cache), which build never touches.
 """
 import functools, os, re, subprocess, sys
 from collections import Counter, defaultdict, OrderedDict
