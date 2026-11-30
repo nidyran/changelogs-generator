@@ -135,6 +135,13 @@ class GroupingTest(unittest.TestCase):
         self.assertIs(x, self.add("y", "PTX-3 speed up the search index"))
         self.assertEqual(x["tickets"], ["PTX-3"])
 
+    def test_commit_naming_a_second_ticket_keeps_both(self):
+        a = self.add("a", "PTX-1 fix the login page")
+        self.assertIs(a, self.add("b", "PTX-1 PTX-2 fix the lockout", 5))
+        self.assertEqual(a["tickets"], ["PTX-1", "PTX-2"])
+        self.assertIs(a, self.add("c", "PTX-2 more lockout work", 6))  # the new ticket now finds the change
+        self.assertEqual(len(self.c.entries), 1)
+
     def test_every_distinct_subject_is_kept(self):
         a = self.add("a", "fix: PTX-1 login page")
         self.add("b", "another text PTX-1")

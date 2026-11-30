@@ -27,6 +27,7 @@ Only commit metadata and ancestry are used; no patch or diff is read. Logic: `sr
 | GRP-03 | Two commits with the same one-word message | `extract` | One change only when the author time is identical |
 | GRP-04 | Same message, different tickets | `extract` | Two changes |
 | GRP-05 | A ticketless commit, then the same message with a ticket | `extract` | One change, with that ticket |
+| GRP-06 | A change with ticket `PTX-1`, then a commit naming `PTX-1` and `PTX-2` | `extract` | One change listing both tickets; a later commit naming only `PTX-2` joins it |
 | BP-01 | A develop commit cherry-picked to a support branch (ticketless, long or one-word message) | `extract`, `build`, `render` | `bp` is `{"<support version>": ["<develop version>"]}`; the badge shows on the support version only and its tooltip names the develop version |
 | BP-02 | Separate commits with the same ticket and different messages on the two lines | Same | Marked as in BP-01 |
 | BP-03 | A commit made before the support branch was created, with a follow-up for the same ticket on develop | Same | Not marked |

@@ -65,8 +65,10 @@ class Changes:
             e = dict(version=version, type=typ, tickets=tickets, title=title.strip() or subject.strip() or "(no commit message)",
                      subjects=[subject], commits=[], date=day, authors=[], also=[])
             self.entries.append(e)
-        elif not e["tickets"]:
-            e["tickets"] = tickets  # a ticketless change whose ported commit names the ticket
+        elif set(tickets) - set(e["tickets"]):
+            # a ticketless change whose ported commit names the ticket, or a change found through one of its tickets
+            # by a commit that also names another: keep every ticket, none is dropped from the page
+            e["tickets"] = sorted({*e["tickets"], *tickets})
         if version != e["version"] and version not in e["also"]:
             e["also"].append(version)
         if version not in self.where[sha]:

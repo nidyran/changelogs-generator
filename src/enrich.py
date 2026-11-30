@@ -39,13 +39,19 @@ def run(args, cwd=REPO, timeout=60):
     return p.stdout if p.returncode == 0 else ""
 
 
+def mentions(tid, text):
+    """True when text names the ticket ID as a whole: PTFM-12 is not found in PTFM-123 or SPTFM-12."""
+    return re.search(r"(?<![A-Za-z0-9])" + re.escape(tid) + r"(?![A-Za-z0-9])", text) is not None
+
+
 def merge_requests(tid):
-    out = run([CFG["glab"], "mr", "list", "--all", "--search", tid, "-F", "json"])
+    # --per-page 100 (GitLab's maximum): the default page of 30 would hide the matching MRs of a ticket named in many
+    out = run([CFG["glab"], "mr", "list", "--all", "--per-page", "100", "--search", tid, "-F", "json"])
     try:
         mrs = json.loads(out or "[]")
     except json.JSONDecodeError:
         return []
-    keep = [m for m in mrs if tid in (m.get("title") or "") + (m.get("description") or "") + (m.get("source_branch") or "")]
+    keep = [m for m in mrs if mentions(tid, (m.get("title") or "") + "\n" + (m.get("description") or "") + "\n" + (m.get("source_branch") or ""))]
     return [dict(iid=m["iid"], title=m.get("title", ""), state=m.get("state", ""), url=m.get("web_url", ""),
                  description=(m.get("description") or "")[:LLM["maxTextChars"]]) for m in keep[:5]]
 
