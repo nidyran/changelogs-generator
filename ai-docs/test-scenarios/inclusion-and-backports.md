@@ -13,10 +13,14 @@ Only commit metadata and ancestry are used; no patch or diff is read. Logic: `sr
 | INC-04 | `versions.develop.ref` is `origin/develop`; the local `develop` is behind it | `extract` | The commits only on `origin/develop` are listed (run `git fetch` first) |
 | INC-05 | Any listed commit, also one grouped under a ticket with another title | Search its full subject (with the `feat(...):` prefix), short hash or 40-character hash | Its change is found |
 | EXC-01 | `chore(): release 4.3.0`, `chore: set version to 4.3.4-SNAPSHOT`, `Merge branch 'a' into 'develop'` | `extract` | Left out; the log lists each pattern with its commit count and subjects |
-| EXC-02 | `feat(): merge groups`, `fix: wip fixing docker build`, `docs: prepare release notes` | `extract` | Listed |
+| EXC-02 | `feat(): merge groups`, `fix: wip fixing docker build`, `fix: release script version commit` | `extract` | Listed |
 | EXC-04 | `chore: start 4.3.8-SNAPSHOT`, `chore(): rebase from develop`, `feat(): resolve conflict`, `ci: fix pages`, `fix(): fix integration test`, `feat(PTFM-418): sonar enhancement`, `chore(): patch 4.2.2` | `extract` | Left out |
 | EXC-05 | `chore: update Java version to 21`, `feat(): resolve conflict + fix unit test`, `feat(): fix integration test PTFM-2370`, `fix(): fix about controller from patch 4.2.2` | `extract` | Listed |
 | EXC-06 | A ticket with a `sonar enhancement` commit and other commits | `extract`, `build` | The ticket stays, without that commit; excluded commits are not in the release's lineage counts either |
+| EXC-07 | `chore(): v 4.1.4`, `chore: rebasing`, `fix: pipeline`, `docs: prepare release notes`, `test: mock audit ports`, `fix: code smells`, `fix(): fix remarks`, `delete unused files`, `feat(): enhancement` | `extract` | Left out |
+| EXC-08 | The same kinds of subject with a ticket: `docs: customer devices management concept PTFM-2854`, `docs(release_note): file upload  ptfm-2932`, `feat(PTFM-418): enhancement` | `extract` | Listed |
+| EXC-09 | Mixed messages or ones that say what changed: `docs: fixing some docs and made some sonar fixes`, `fix(process): enhancements`, `fix(chakra-react-select): upgrade version to 5.0.2`, `Feature/ptfm 1537` | `extract` | Listed |
+| EXC-10 | A ticket grouped by message with an earlier ticketless `fix and enhancement` commit | `extract` | Without that commit, the ticket takes the version and date of its first remaining commit |
 | EXC-03 | `excludePatterns` empty or missing | `extract` | No non-merge commit is left out |
 | GRP-01 | Two commits with the same ticket and different messages | `extract` | One change |
 | GRP-02 | Two ticketless commits with the same message of 3+ words, 100 days apart, then one 400 days after the first | `extract` | The first two are one change, the third is another |

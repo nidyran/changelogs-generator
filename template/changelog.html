@@ -96,6 +96,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .bpm{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:10px;font-weight:600;white-space:nowrap;cursor:help}
 .tg{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
 .tg[style]{background:hsl(var(--h) 70% var(--tgl));color:hsl(var(--h) 65% var(--tgf));border-color:hsl(var(--h) 45% var(--tgb))}
+.why{flex-basis:100%;font-size:11px;color:var(--mut);cursor:help}.why b{color:var(--fg);font-weight:600}
 .mg{list-style:none;margin:0;padding:0;flex-basis:100%}.mg li{display:flex;gap:6px;align-items:baseline;padding:2px 0}.mg li+li{border-top:1px dotted var(--line)}
 .tip{position:fixed;z-index:20;max-width:440px;background:var(--card);border:1px solid var(--acc);border-radius:8px;padding:8px 10px;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 .tip .tr+.tr{border-top:1px dotted var(--line);margin-top:6px;padding-top:6px}
@@ -256,6 +257,9 @@ function changes(r){
  out.forEach(x=>x.bp=bpOf(x,r.v));
  out.forEach(x=>x.tp=topic(x.ti+" "+x.ids.map(i=>i.ti).join(" ")));
  return out}
+const whyTip="Separate changes, shown together only because neighbouring titles share these words. They may be unrelated.";
+function whyTag(x){const w=[...x.why.values()];
+ return `<span class="why" title="${esc(whyTip+(w.length>3?"\nAll shared words: "+w.join(", "):""))}">Similar titles: ${w.slice(0,3).map(p=>`<b>${esc(p)}</b>`).join(", ")}${w.length>3?` +${w.length-3}`:""}</span>`}
 function txt(x){const href=x.ids.find(i=>i.u)?.u,t=esc(cap(x.ti));
  return href?`<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`:`<span class="tx">${t}</span>`}
 const DOTT={breaking:"Breaking change: needs action when upgrading",feature:"Feature: new capability",fix:"Fix: a bug was fixed",improvement:"Improvement: existing behaviour made better"};
@@ -269,13 +273,15 @@ const searchText=x=>{let s=ST.get(x);if(s===undefined)ST.set(x,s=(x.ti+" "+x.ids
 const hit=(x,q)=>!q||searchText(x).includes(q);
 // merge neighbouring changes of one version that share a two-word phrase (e.g. "remote passcode")
 const STOP=new Set("the a an and or of to for in on at by with from is are be now no not can new its it as into when this that than then also added add fix fixed update updated support adds".split(" "));
-const bigr=t=>{const w=t.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)).map(x=>x.slice(0,7));const s=new Set();for(let i=1;i<w.length;i++)s.add(w[i-1]+" "+w[i]);return s};
+// (only drawn together: they stay separate changes); bigr: compared phrase (words cut to 7 letters) -> the full words,
+// why: the phrases that joined a merged item, named in its label
+const bigr=t=>{const w=t.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(x=>x.length>2&&!STOP.has(x));const s=new Map();for(let i=1;i<w.length;i++)s.set(w[i-1].slice(0,7)+" "+w[i].slice(0,7),w[i-1]+" "+w[i]);return s};
 const itemD=x=>x.d||x.ids.map(i=>i.d).filter(Boolean).sort()[0]||"";
 function mergeSeq(list){const a=list.slice().sort((p,q)=>itemD(p)<itemD(q)?1:-1),out=[];
  for(const x of a){const prev=out.at(-1);
-  if(prev&&!x.sh&&!prev.sh){const pb=prev.bg||bigr(prev.ti),xb=bigr(x.ti);if([...xb].some(b=>pb.has(b))){
-   if(!prev.merged){const f={...prev,merged:[prev],ids:[...prev.ids]};out[out.length-1]=f;f.bg=pb;f.dHi=itemD(prev)}
-   const m=out.at(-1);m.merged.push(x);m.ids.push(...x.ids);xb.forEach(b=>m.bg.add(b));m.dLo=itemD(x);m.d=m.dHi;continue}}
+  if(prev&&!x.sh&&!prev.sh){const pb=prev.bg||bigr(prev.ti),xb=bigr(x.ti),com=[...xb.keys()].filter(b=>pb.has(b));if(com.length){
+   if(!prev.merged){const f={...prev,merged:[prev],ids:[...prev.ids]};out[out.length-1]=f;f.bg=pb;f.why=new Map();f.dHi=itemD(prev)}
+   const m=out.at(-1);m.merged.push(x);m.ids.push(...x.ids);com.forEach(b=>m.why.set(b,pb.get(b)));xb.forEach((w,b)=>{if(!m.bg.has(b))m.bg.set(b,w)});m.dLo=itemD(x);m.d=m.dHi;continue}}
   out.push(x)}
  return out}
 let qT=0; // pending search, see the "q" input; any render already uses the current text
@@ -338,7 +344,7 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
  const drawn=new Set();
  for(const p of P){if(p.head)continue;const x=p.x,d=real(p);
   if(p.g&&!drawn.has(p.g)){drawn.add(p.g);const cs=p.g.ps.map(q=>q.col);h+=`<div class="bl" style="grid-column:${Math.min(...cs)}/${Math.max(...cs)+1};grid-row:${p.row}"></div>`}
-  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} changes`:""}</span>${x.merged?`<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
+  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} separate changes`:""}</span>${x.merged?`${whyTag(x)}<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
  const el=document.getElementById("cols");
  el.style.gridTemplateColumns=`64px repeat(${cols.length},300px)`;
  el.innerHTML=cards.length?h+`<svg class="links"></svg>`:`<div class="empty">No release matches.</div>`;

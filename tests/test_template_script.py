@@ -114,6 +114,33 @@ console.log(JSON.stringify([TAGS.map(tagHue),tagHue("old"),tagChip("api"),tagChi
         self.assertIn('class="tg" style="--h:90"', api)
         self.assertIn('class="tg" title=', old)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_similar_titles_label(self):
+        """A box of separate changes names the full words their titles share; each change stays its own item."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = (re.search(r"const STOP=[\s\S]*?\n return out\}", html).group(0) + "\n"
+               + re.search(r"const whyTip=[\s\S]*?</span>`\}", html).group(0))
+        js = "const esc=s=>String(s);" + src + """
+const c=(ti,d="2026-11-03",o={})=>({ti,d,ids:[],...o});
+const one=mergeSeq([c("Bump Design system to latest version"),c("consume the design system as @platform/csa-design-system")]);
+const cut=mergeSeq([c("notification templates list"),c("remove notification templates")]);
+const chain=mergeSeq([c("alpha beta gamma","2026-11-03"),c("beta gamma delta","2026-11-02"),c("gamma delta zeta","2026-11-01")]);
+const many=mergeSeq([c("red green blue black white"),c("red green blue black white")]);
+const apart=mergeSeq([c("design system one"),c("design system two","2026-11-02",{sh:"k"}),c("other words here","2026-11-01")]);
+console.log(JSON.stringify([one.length,one[0].merged.map(m=>m.ti),whyTag(one[0]),[...cut[0].why.values()],
+  [...chain[0].why.values()],whyTag(many[0]),apart.map(x=>!!x.merged)]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        n, titles, label, cut, chain, many, apart = json.loads(r.stdout)
+        self.assertEqual((n, len(titles)), (1, 2))
+        self.assertIn("Similar titles: <b>design system</b></span>", label)
+        self.assertIn("Separate changes", label)
+        self.assertEqual(cut, ["notification templates"])  # compared on 7 letters, shown in full
+        self.assertEqual(chain, ["beta gamma", "gamma delta"])
+        self.assertIn("+1</span>", many)
+        self.assertIn("All shared words: red green, green blue, blue black, black white", many)
+        self.assertEqual(apart, [False, False, False])
+
     def test_no_fixed_version_range(self):
         """The template carries no hard-coded version range in its title or heading."""
         html = open(TEMPLATE, encoding="utf-8").read()

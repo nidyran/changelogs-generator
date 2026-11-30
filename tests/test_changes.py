@@ -43,11 +43,12 @@ class ExcludeTest(unittest.TestCase):
                   "chore: update version from 4.3.6-SNAPSHOT to 4.3.6 in pom.xml", "Merge branch 'a' into 'develop'"):
             self.assertTrue(ex(s), s)
         for s in ("feat(): merge groups", "fix: wip fixing docker build", "fix: release script version commit",
-                  "docs: prepare release notes", "chore: set version to 4.3.0-SNAPSHOT and fix deploy.sh script", "backoffice", ""):
+                  "chore: set version to 4.3.0-SNAPSHOT and fix deploy.sh script", "backoffice", ""):
             self.assertIsNone(ex(s), s)
 
     def test_agreed_noise_patterns(self):
-        """Versions, rebases and conflicts, CI, generic tests, generic sonar, patch releases: each by its own pattern only."""
+        """Versions, rebases and conflicts, CI, generic tests, generic sonar, patch releases, then nine wider groups (more of these
+        wordings, docs, tests, review replies, cleanup, messages without details): each subject by its own pattern."""
         ex, pats = excluder(CONFIG["dedup"]), CONFIG["dedup"]["excludePatterns"]
         left_out = [
             ("chore: start 4.3.8-SNAPSHOT", "chore(): start Bankerise version 4.2.0", "chore(): continue 4.2.0-SNAPSHOT",
@@ -58,7 +59,19 @@ class ExcludeTest(unittest.TestCase):
             ("ci: restore rancher-qa tag", "ci(build): fix docker build bo"),
             ("fix(): fix integration test", "feat(PTFM-418): fix unit tests", "feat(): add tests"),
             ("feat(PTFM-418): bo sonar enhancement", "feat(): sonar Enhancement", "fix: fix sonar issues"),
-            ("chore():  patch 4.1.9", "chore(): test QA release 4.1.5")]
+            ("chore():  patch 4.1.9", "chore(): test QA release 4.1.5"),
+            ("chore(): v 4.1.4", "chore: start version 4.2.8-SNAPSHOT", "chore(): start '4.2.6.SNAPSHOT'", "chore(): start support 4.2.x",
+             "chore : upgrade version to 4.4.3", "chore(): 4.2.0-ALPHA1", "fix(): increment version", "build: update next version number"),
+            ("chore: rebasing", "feat(): resolving conflicts", "fix after merge BE", "feat(): resolve application.yml conflict"),
+            ("fix: pipeline", "fix pipes", "chore: refactor gitlab ci", "Update .gitlab-ci.yml file", "Update file .gitlab-ci.yml",
+             "[CI] restore old ci", "cicd : update ci to use pnpm scripts", "fix ci : docker build", 'Revert "Update .gitlab-ci.yml file"'),
+            ("docs: cache implementation guide", "docs: prepare release notes", "Doc:app_role:scuring access control to end points", "feat(): add guide docs",
+             "feat(): add javadoc", "Update index.adoc", "Edit antora.yml", "docs(): enhancement"),
+            ("test: mock audit ports", "fix: failing tests", "feat(): fix unit and integration tests", "fix: role test", "[ADD] Unit test", "test"),
+            ("fix: code smells", "fix: sonar reports", "fix(): resolve sonar", "refactor: fix some sonar issues", "[FIX] fix sonar"),
+            ("chore(): resolve gitlab comments", "chore(): review comment gitlab", "fix(): fix remarks", "feat(): response for git comment"),
+            ("chore(agent-controller): remove unused imports", "delete unused files", "fix(): deleted unused files", "chore(Template.tsx): clean up"),
+            ("fix", "feat(): enhancement", "feat():  enhancement", "fix: bugs fixing", "First commit", "chore: sync changes")]
         self.assertEqual(len(pats), 3 + len(left_out))
         for pat, subjects in zip(pats[3:], left_out):
             for s in subjects:
@@ -69,7 +82,18 @@ class ExcludeTest(unittest.TestCase):
                   "feat(): rebase with develop + correct unit test", "feat(): resolve conflict + fix unit test",
                   "feat(): resolve conflict and merge with develop branch PTFM-1725", "feat(): merge groups",
                   "feat(PTFM-2609): update ci configuration", "feat(): fix integration test PTFM-2370",
-                  "chore: fix bo sonar conflicting with BE", "feat(): enhancement", "Feature/fix patch 4.2.3"):
+                  "chore: fix bo sonar conflicting with BE", "Feature/fix patch 4.2.3", "fix(): fix version", "Feature/ptfm 1537",
+                  "style(otp-modal): better OTP Modal", "build: dependency upgrades. spring boot 3.1.2 and other",
+                  # a ticket in the message keeps the commit
+                  "docs: customer devices management concept PTFM-2854", "docs(release_note): file upload  ptfm-2932",
+                  "test(PTFM-4019): add a one-command runner", "feat(PTFM-418): enhancement", "feat(): fix and enhancement PTFM-2381",
+                  "feat(): resolve git comments  PTFM-2462", "feat(PTFM-3369): fixing tests",
+                  # mixed messages, or ones that say what changed
+                  "docs: fixing some docs and made some sonar fixes", "docs: removing passwords",
+                  "docs: list database indices style: enhance code style", "test: evaluate segment parameters feat: prepare base cache module",
+                  "test: remove unused dependency", "test: create and update policy", "chore: fix sonar security hotspot",
+                  "fix(process): enhancements", "feat(): revert", "fix: undo sonar fixes causing regression",
+                  "feat(): removes unused flowable remote idm implementation", "fix: remove unused process endpoints"):
             self.assertIsNone(ex(s), s)
 
     def test_no_patterns_exclude_nothing(self):

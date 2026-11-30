@@ -51,7 +51,16 @@
       "^ci(\\([^)]*\\))?!?:",
       "^(\\w+(\\([^)]*\\))?!?:\\s*)?(fix|add) ((unit|integration) )?tests?$",
       "^(\\w+(\\([^)]*\\))?!?:\\s*)?((bo )?sonar enhancements?|fix sonar( issues?)?)$",
-      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(patch|test qa release) v?\\d+(\\.\\d+)+(-\\w+)*$"
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(patch|test qa release) v?\\d+(\\.\\d+)+(-\\w+)*$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\(\\))?!?\\s*:\\s*)?(?:(?:start version|start support|start|initiate|continue release|move to next patch|(?:upgrade|set) version to|set release number to|release version|version|v|patch v|bankerise v|update next version number to) '?v?\\d+(?:\\.\\d+)+(?:[-.]\\w+)*'?|\\d+\\.\\d+\\.\\d+-(?:alpha|beta)\\d*|(?:update next version number|increment version|change bankerise version to alpha\\d+|changing version number to the next alpha \\d+ snapshot))$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:merging|resolving) conflicts|rebasing|fix after merge(?: (?:bo|be))?|resolve and fix conflict|resolve (?:java files|application\\.yml) conflict)$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:fix|add|update|refactor) (?:gitlab )?(?:ci|pipelines?|pipes?)|fix ci syntax|pipeline|run ci/cd|update (?:file )?\\.?gitlab-ci[.-]yml(?: file)?)$|^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\[ci\\]|cicd\\s*:|fix ci\\s*:|revert \\\"update \\.gitlab-ci\\.yml file\\\"$)",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)docs?(?:\\([^)]*\\))?!?\\s*:(?!.*\\b(?:feat|fix|perf|refactor|chore|build|style)(?:\\([^)]*\\))?!?:)(?!.*(?:sonar|application properties|password|dependency))|^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:add|update) (?:guide )?(?:docs|javadoc|documentation)|liquibase doc|lookup docs|doc structure|docs cleanup)$|^(?:update|edit) (?:\\S+\\.adoc|antora\\.yml)$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)tests?(?:\\([^)]*\\))?!?\\s*:(?!.*\\b(?:feat|fix|perf|refactor|chore|build|style)(?:\\([^)]*\\))?!?:)(?!.*(?:\\bfix|;|dependency|create and update))|^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:fix|add|update|edit|fixing) (?:a )?)?(?:(?:failing|failed|unit|integration|it|and|applications?|role) )*tests?$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:fix(?:ing)?|resolve) )?(?:(?:some|failing) )?(?:sonar(?:qube)?|code smells)(?: (?:issues?|reports?(?: and code smells| enhancements)?|code(?: smells?)?|fix|duplication|stage|analysis))?$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:(?:resolve|fix|reply|response for) (?:git|gitlab) comments?|review comment gitlab|resolve comments|fix remarks)$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:clean ?up(?: yarn lock file)?|(?:remove|deleted?) unused (?:imports|code|files|methods?))$",
+      "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\(\\))?!?\\s*:\\s*)?(?:fix|fix bugs?|bugs? fixing|make changes|sync changes|enhancements?|code enhancements?|fix and enhancement|fix \\+enhancement|(?:code )?refactoring|regactoring|resolve|first commit|finalizing)$"
     ],
     "ticketRegex": "\\b([A-Z][A-Z0-9]+-\\d+)\\b",
     "subjectMinWords": 3,
