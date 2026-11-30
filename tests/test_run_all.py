@@ -4,13 +4,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class RunAllTest(unittest.TestCase):
-    """`all` runs every step in order in one command; its arguments go to enrich only; --no-enrich skips the LLM step."""
+    """`all` runs every step in order in one command; its arguments go to enrich only; --no-enrich skips the tracker and LLM steps."""
 
     def run_cli(self, *args, fail=None):
         with tempfile.TemporaryDirectory() as d:
             shutil.copy(os.path.join(ROOT, "changelog.py"), d)
             os.makedirs(os.path.join(d, "src"))
-            for step in ("extract", "build", "enrich", "render"):
+            for step in ("extract", "build", "tracker", "enrich", "render"):
                 code = f"import sys; print('RAN {step}', sys.argv[1:])" + ("; sys.exit(3)" if step == fail else "")
                 open(os.path.join(d, "src", step + ".py"), "w").write(code)
             open(os.path.join(d, "config.local.json"), "w").write("{}")
@@ -21,13 +21,13 @@ class RunAllTest(unittest.TestCase):
     def test_all_runs_every_step(self):
         rc, ran, out = self.run_cli("all")
         self.assertEqual(rc, 0, out)
-        self.assertEqual([s for s, _ in ran], ["extract", "build", "enrich", "render"])
-        self.assertIn("== [4/4] render", out)
+        self.assertEqual([s for s, _ in ran], ["extract", "build", "tracker", "enrich", "render"])
+        self.assertIn("== [5/5] render", out)
 
     def test_all_args_go_to_enrich(self):
         rc, ran, out = self.run_cli("all", "--workers", "30", "--force-tags")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(dict(ran), {"extract": "[]", "build": "[]", "enrich": "['--workers', '30', '--force-tags']", "render": "[]"})
+        self.assertEqual(dict(ran), {"extract": "[]", "build": "[]", "tracker": "[]", "enrich": "['--workers', '30', '--force-tags']", "render": "[]"})
 
     def test_no_enrich(self):
         rc, ran, out = self.run_cli("all", "--no-enrich")
@@ -39,6 +39,13 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual(rc, 3)
         self.assertEqual([s for s, _ in ran], ["extract", "build"])
         self.assertIn("== build failed (exit 3)", out)
+
+    def test_failed_tracker_does_not_stop_all(self):
+        rc, ran, out = self.run_cli("all", fail="tracker")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([s for s, _ in ran], ["extract", "build", "tracker", "enrich", "render"])
+        self.assertIn("== tracker failed (exit 3)", out)
+        self.assertIn("== tracker data incomplete: going on", out)
 
     def test_single_step_keeps_its_args(self):
         _, ran, out = self.run_cli("enrich", "--limit", "5")  # exit code not checked: the stale-page check after it needs src/common.py

@@ -21,6 +21,7 @@ input[type=search]{flex:1 1 260px;padding:8px 10px;border:1px solid var(--line);
 .chip{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;cursor:pointer}
 .chip[aria-pressed=false]{opacity:.45}
 main{margin:0 auto;padding:20px max(4vw,16px) 60px}
+.go{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}.go:hover{text-decoration:underline}
 .ver{font-weight:700;font-size:18px}
 .gt{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(--tagbg);color:var(--acc);border-radius:4px;padding:1px 7px;white-space:nowrap}
 .date{color:var(--mut);font-size:13px;white-space:nowrap}
@@ -59,12 +60,14 @@ svg.forks g:hover path{opacity:1;stroke-width:3}
 .cols{display:grid;column-gap:14px;row-gap:10px;align-items:start}
 .ch{position:sticky;top:var(--hh,140px);z-index:4;box-shadow:0 6px 8px -6px rgba(0,0,0,.35);background:var(--bg);padding:6px 0 8px;border-bottom:2px solid var(--acc);font-weight:700;font-size:16px}
 .ch small{display:block;font-weight:400;font-size:12px;color:var(--mut)}
-.rail{border-left:2px solid var(--line);margin-left:9px;align-self:stretch}
+/* rails, frames and band lines are behind the changes (z-index -1, inside the isolated #cols), so that the thousands of changes
+   need no z-index: a grid item with one is a stacking context, even without position */
+.rail{border-left:2px solid var(--line);margin-left:9px;align-self:stretch;z-index:-1}
 .vc{align-self:stretch;position:relative;margin-left:22px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px}
 .vc:before{content:"";position:absolute;left:-19px;top:14px;width:12px;height:12px;border-radius:50%;background:var(--acc);border:2px solid var(--bg)}
 .vc.un:before{background:var(--bg);border-color:var(--un)}.vc.hf:before{width:8px;height:8px;left:-17px;top:16px;background:var(--mut)}
 .vc.sel{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
-.vc.frame{z-index:0;pointer-events:none}.vc.frame.un{border-style:dashed}
+.vc.frame{z-index:-1;pointer-events:none}.vc.frame.un{border-style:dashed}
 .vc.body{background:none;border-color:transparent;z-index:1;align-self:start;padding-bottom:4px}
 .vh{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;margin-bottom:6px}
 .vh .ver{font-size:15px}
@@ -72,9 +75,9 @@ svg.forks g:hover path{opacity:1;stroke-width:3}
 .lin{color:var(--mut);font-size:12px;margin:4px 0 2px;line-height:1.45}
 .lin b{color:var(--acc);font-weight:600}
 .lin code{font-family:ui-monospace,Consolas,monospace;font-size:11px}
-.bl{border-top:2px dashed var(--acc);opacity:.6;align-self:center;margin:0 20px 0 30px;z-index:1}
+.bl{border-top:2px dashed var(--acc);opacity:.6;align-self:center;margin:0 20px 0 30px;z-index:-1}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-#cols{position:relative}
+#cols{position:relative;isolation:isolate}
 svg.links{position:absolute;left:0;top:0;pointer-events:none;z-index:3;overflow:visible}
 svg.links path{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-dasharray:5 4;opacity:.45}
 svg.links path.hot{opacity:1;stroke-width:2.5}
@@ -82,7 +85,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .tick{text-align:right;padding-right:14px;font-size:11px;color:var(--mut);border-top:1px dotted var(--line);position:relative;display:flex;flex-direction:column;align-items:flex-end;padding-top:4px}
 .tick::after{content:"";position:absolute;right:3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--mut)}
 .tick.yr{border-top:2px solid var(--mut)}.tick.mo{border-top:1px solid var(--mut)}.tick b{font-size:13px;color:var(--fg)}
-.it{margin:0 8px 0 30px;padding:3px 8px;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;z-index:1;position:relative;overflow-wrap:anywhere}
+.it{margin:0 8px 0 30px;padding:3px 8px;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;overflow-wrap:anywhere}
 .it .bt{flex:1 1 180px}.it a,.it .tx{color:var(--fg);text-decoration:none}.it a:hover{color:var(--acc)}
 .it.hot{background:var(--tagbg)}
 .it.sh{border-left:2px dashed var(--acc)}
@@ -90,6 +93,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .it.bc .dot{flex:none}
 .idate{font-size:10px;font-family:ui-monospace,monospace;color:var(--mut);flex-basis:100%}
 .btp{font-size:10px;color:var(--mut);margin-left:auto;flex-basis:100%}
+.bpm{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:10px;font-weight:600;white-space:nowrap;cursor:help}
 .tg{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
 .tg[style]{background:hsl(var(--h) 70% var(--tgl));color:hsl(var(--h) 65% var(--tgf));border-color:hsl(var(--h) 45% var(--tgb))}
 .mg{list-style:none;margin:0;padding:0;flex-basis:100%}.mg li{display:flex;gap:6px;align-items:baseline;padding:2px 0}.mg li+li{border-top:1px dotted var(--line)}
@@ -99,6 +103,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .tip a{color:var(--acc);text-decoration:none}.tip a:hover{text-decoration:underline}
 .tip code{font-size:11px;background:var(--tagbg);padding:1px 5px;border-radius:4px}
 .tip button{font:inherit;font-size:11px;border:1px solid var(--line);background:none;color:var(--fg);border-radius:5px;padding:1px 6px;cursor:pointer}
+.tip .go{border:0;padding:0;border-radius:0;font-size:inherit;color:var(--acc)}
 .tip .tai{margin:4px 0 6px;line-height:1.45;white-space:pre-line}.tip .aib{display:inline-block;font-size:10px;font-weight:700;color:var(--acc);border:1px solid var(--acc);border-radius:4px;padding:0 4px;margin-right:6px;cursor:help}
 .tip .tcm{color:var(--mut);margin:2px 0}.tip .tau{color:var(--fg)}.tip .tcm a{display:inline-block;margin-right:6px;font-family:ui-monospace,monospace}.tip .mut{color:var(--mut)}
 .ch.closed{color:var(--mut)}.eos{margin-left:8px;font-size:10px;font-weight:600;color:var(--fix);border:1px solid var(--fix);border-radius:10px;padding:0 6px;vertical-align:middle}
@@ -111,8 +116,9 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
   <h1 id="h1">Changelog</h1>
   <div class="sub" id="sub"></div>
   <div class="bar">
-    <input type="search" id="q" placeholder="Search a ticket, feature or tag…" aria-label="Search">
+    <input type="search" id="q" placeholder="Search a ticket, commit, feature or tag…" aria-label="Search">
     <button class="chip" id="hf" aria-pressed="true">Hotfix tags</button>
+    <button class="chip" id="ai" aria-pressed="true" title="Show or hide everything written by AI: titles, descriptions and component tags" hidden>AI labels</button>
   </div>
 </header>
 <main>
@@ -124,14 +130,14 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 {
 const D=/*DATA*/null;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const on={hf:true};
+const on={hf:true,ai:true};
 const byV={};D.entries.forEach(e=>(byV[e.v]=byV[e.v]||[]).push(e));
-const vnum=v=>v.split(" ")[0].replace("x","999").split(".").map(Number);
+const vnum=v=>v.split(" ")[0].replace(/^v/,"").replace("x","999").split(".").map(Number);
 const cmp=(a,b)=>{const x=vnum(a.v),y=vnum(b.v);for(let i=0;i<4;i++){const d=(y[i]||0)-(x[i]||0);if(d)return d}return 0};
 const nT=D.releases.reduce((s,r)=>s+r.tickets.length,0);
 document.getElementById("sub").textContent=`${D.releases.filter(r=>!r.un).length} tagged releases · ${D.releases.filter(r=>r.un).length} unreleased lines · ${nT} tickets. A change shows at the earliest tag that shipped it; one shipped on several lines shows on each, joined by a dashed connector.`;
 // version range from the data: lowest tagged release -> newest version, tag or snapshot (e.g. 4.0.0 → 4.5.0)
-const range=rs=>{const vs=rs.map(r=>((r.un?r.snap:r.v)||"").match(/^\d+\.\d+\.\d+/)).filter(Boolean).map(m=>({v:m[0]})).sort((a,b)=>cmp(b,a));
+const range=rs=>{const vs=rs.map(r=>((r.un?r.snap:r.v)||"").match(/^v?\d+\.\d+\.\d+/)).filter(Boolean).map(m=>({v:m[0]})).sort((a,b)=>cmp(b,a));
  return vs.length?`${vs[0].v} → ${vs.at(-1).v}`:""};
 {const rg=range(D.releases),h1=document.getElementById("h1");if(D.meta&&D.meta.title)h1.textContent=document.title=D.meta.title;if(rg){h1.textContent+=": "+rg;document.title+=" "+rg}}
 const LINES=[...new Set(D.releases.map(r=>r.line))].sort((a,b)=>vnum(b)[1]-vnum(a)[1]);
@@ -153,17 +159,28 @@ function lanes(q){
   if(un){const from=tagged.length?tagged.at(-1).date:(D.releases.find(r=>r.v===un.frm)||un).date;if(ms(un.date)>ms(from))tr+=`<div class="seg u" style="left:${X(from)};width:${W(from,un.date)}"></div>`}
   let i=0;
   for(const r of rs){if(r.hf&&!on.hf)continue;
-   const match=!q||(r.v+" "+r.date+" "+r.tickets.map(t=>t.id+" "+t.ti).join(" ")).toLowerCase().includes(q);
+   const match=!q||(r.v+" "+r.date+" "+r.tickets.map(t=>t.id+" "+t.ti).join(" ")+" "+(byV[r.v]||[]).map(e=>e.ti).join(" ")).toLowerCase().includes(q);
    const lab=r.hf?"":`<span class="ml ${i++%2?"dn":"up"}">${esc(r.un?r.snap:r.v)}</span>`;
    tr+=`<button class="m${r.hf?" hf":""}${r.un?" un":""}${sel.v===r.v?" sel":""}${match?"":" dim"}" style="left:${X(r.date)}" data-v="${esc(r.v)}" title="${esc(r.v+" · "+r.date+" · "+r.tickets.length+" tickets")}" aria-label="${esc(r.v)}">${lab}</button>`}
   h+=`<div class="lane" data-l="${esc(l)}"><button class="ln" data-l="${esc(l)}" aria-pressed="${sel.line===l}">${esc(l)}</button><div class="track">${tr}</div></div>`}
  const el=document.getElementById("lanes");el.innerHTML=h;declutter(el);forks(el);
  el.querySelectorAll(".ln").forEach(b=>b.onclick=()=>{sel={line:b.dataset.l,v:null};render();document.getElementById("h-"+b.dataset.l)?.scrollIntoView({block:"nearest",inline:"center"})});
- el.querySelectorAll(".m").forEach(b=>b.onclick=()=>{const r=D.releases.find(x=>x.v===b.dataset.v);sel={line:r.line,v:r.v};render();
-  document.getElementById("c-"+r.v)?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"center"})})}
+ el.querySelectorAll(".m").forEach(b=>b.onclick=()=>goTo(b.dataset.v))}
+// a click on a version number or tag goes to the top of that version: its topmost change (id "t-<version>", set by
+// render), with the version's header card when both fit in half the window, below the sticky page and column headers
+function goTo(v){const r=relOf[v],q=document.getElementById("q");if(!r)return;
+ if(r.hf&&!on.hf){on.hf=true;hfb.setAttribute("aria-pressed",true)}
+ sel={line:r.line,v};tipEl.hidden=true;render();
+ if(!document.getElementById("c-"+v)){q.value="";render()} // the search hides this version
+ const card=document.getElementById("c-"+v),top=document.getElementById("t-"+v);if(!card)return;
+ const el=top&&top.getBoundingClientRect().top-card.getBoundingClientRect().top>innerHeight/2?top:card;
+ el.style.scrollMarginTop=document.querySelector("header").offsetHeight+document.getElementById("h-"+r.line).offsetHeight+8+"px";
+ el.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start",inline:"center"})}
+const vlink=(v,label=v)=>relOf[v]?`<button class="go" data-go="${esc(v)}" title="Go to the top of ${esc(label)}">${esc(label)}</button>`:esc(label);
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b)goTo(b.dataset.go)});
 // where each line starts: from its fork point on the parent line (the line of its first release's r.frm), up into the
 // new line and along it to that first release, e.g. 4.4.0 from 4.3.x at 55d2c07
-const lineOf=v=>v.split(".").slice(0,2).join(".")+".x";
+const lineOf=v=>(v.match(/\d+\.\d+/)||[v])[0]+".x";  // "v1.6.5" and "origin/support/1.9" -> "1.6.x", "1.9.x"
 function forks(el){el.querySelector("svg.forks")?.remove();const o=el.getBoundingClientRect(),tr={};
  el.querySelectorAll(".lane").forEach(n=>{const t=n.querySelector(".track").getBoundingClientRect();tr[n.dataset.l]={l:t.left-o.left,w:t.width,y:t.top-o.top+t.height/2}});
  const px=(t,d)=>t.l+t.w*(ms(d)-t0)/(t1-t0);let p="";
@@ -177,10 +194,14 @@ function forks(el){el.querySelector("svg.forks")?.remove();const o=el.getBoundin
 // (its marker's tooltip still names the version). bs: [{l,r}] in px; returns per label its shift dx and whether to show it
 function fitLabels(bs,lo,hi,gap=4){let edge=Infinity;
  return bs.map((b,i)=>({b,i})).sort((x,y)=>y.b.l-x.b.l).map(({b,i})=>{const w=b.r-b.l,l=Math.max(lo,Math.min(b.l,hi-w)),show=l+w+gap<=edge;if(show)edge=l;return {i,dx:l-b.l,show}}).sort((x,y)=>x.i-y.i)}
-function declutter(el){el.querySelectorAll(".lane .track").forEach(t=>{const tb=t.getBoundingClientRect();
- for(const s of ["up","dn"]){const ls=[...t.querySelectorAll(".ml."+s)];ls.forEach(m=>{m.style.marginLeft="";m.hidden=false});
-  fitLabels(ls.map(m=>{const b=m.getBoundingClientRect();return {l:b.left,r:b.right}}),tb.left,tb.right).forEach(f=>{ls[f.i].style.marginLeft=f.dx+"px";ls[f.i].hidden=!f.show})}})}
-addEventListener("resize",()=>{const el=document.getElementById("lanes");declutter(el);forks(el)});
+// all labels are reset, then all measured, then all placed: one layout instead of one per track
+function declutter(el){const gs=[...el.querySelectorAll(".lane .track")].flatMap(t=>["up","dn"].map(s=>({t,ls:[...t.querySelectorAll(".ml."+s)]})));
+ gs.forEach(g=>g.ls.forEach(m=>{m.style.marginLeft="";m.hidden=false}));
+ const fits=gs.map(g=>{const tb=g.t.getBoundingClientRect();return fitLabels(g.ls.map(m=>{const b=m.getBoundingClientRect();return {l:b.left,r:b.right}}),tb.left,tb.right)});
+ fits.forEach((fs,i)=>fs.forEach(f=>{const m=gs[i].ls[f.i];m.style.marginLeft=f.dx+"px";m.hidden=!f.show}))}
+// resize: once per frame
+let rsT=0;
+addEventListener("resize",()=>{if(!rsT)rsT=requestAnimationFrame(()=>{rsT=0;const el=document.getElementById("lanes");setHH();links();declutter(el);forks(el)})});
 const hfb=document.getElementById("hf");hfb.onclick=()=>{on.hf=!on.hf;hfb.setAttribute("aria-pressed",on.hf);render()};
 // where a release starts: fork point with the head before it (r.frm); the details are in the tooltip
 const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
@@ -190,7 +211,7 @@ function lineageTip(r){const f=r.fk;
   `${plural(f.ahead,"new commit")}`,
   f.behind?`Not included: ${f.missing.length?f.missing.join(", ")+", ":""}${plural(f.behind,"commit")} of ${r.frm} (their fixes show here only if ported)`:""].filter(Boolean).join("\n")}
 function lineage(r){const f=r.fk;if(!f)return "";
- return `<div class="lin" title="${esc(lineageTip(r))}">`+(f.behind?`Started at <code>${esc(f.sha.slice(0,7))}</code> (${esc(f.date)}) on the history of <b>${esc(r.frm)}</b>`:`Started from <b>${esc(r.frm)}</b>`)+`</div>`}
+ return `<div class="lin" title="${esc(lineageTip(r))}">`+(f.behind?`Started at <code>${esc(f.sha.slice(0,7))}</code> (${esc(f.date)}) on the history of <b>${vlink(r.frm)}</b>`:`Started from <b>${vlink(r.frm)}</b>`)+`</div>`}
 const CLOSED=(D.meta&&D.meta.closedLines)||{};
 D.releases.forEach(r=>{if(r.un&&CLOSED[r.line])r.snap="Never released (line closed)"});
 // topics (config "topics": name -> regex, first match wins, case-insensitive); a change matching none is "Other"
@@ -201,29 +222,51 @@ const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const relOf={};D.releases.forEach(r=>relOf[r.v]=r);
 const rk=r=>r.un?"9999-"+r.date:r.date;
 // shared (cross-line) changes: written once, drawn as a horizontal band across the versions that shipped them
+// (grouped by title, so group() runs again when the AI titles are switched on or off)
 const shared=new Map(),sharedIds=new Set(),shKey={};let ALN=new Set();
+const cKey=e=>"commit:"+e.c[0];
+let CH={}; // changes(r) per release, kept between renders until group() runs again
+function group(){CH={};shared.clear();sharedIds.clear();for(const k in shKey)delete shKey[k];
 for(const r of D.releases)for(const t of r.tickets){
  const vs=[...new Set((t.vs||[r.v]).filter(v=>relOf[v]))];
  if(new Set(vs.map(v=>relOf[v].line)).size<2)continue;
  const ti=clean(t.ti)||t.ti,k=ti.toLowerCase();
  if(!shared.has(k))shared.set(k,{ti,t:t.t,ids:[],vs:new Set()});
  const s=shared.get(k);s.ids.push(t);vs.forEach(v=>s.vs.add(v));sharedIds.add(r.v+"|"+t.id);shKey[r.v+"|"+t.id]=k}
-for(const s of shared.values()){s.vs=[...s.vs];s.anchor=s.vs.map(v=>rk(relOf[v])).sort().at(-1)}
-const MINW=(D.meta&&D.meta.minTitleWords)||2; // a ticketless commit title shorter than this ("backoffice") is left out of the lists, kept under All changes
+// a ticketless change is an item too, keyed by its first commit: {es: its git changes, c: that commit, d: its date}
+for(const e of D.entries){if((e.k||[]).length)continue;const vs=[e.v,...e.a].filter(v=>relOf[v]);
+ if(new Set(vs.map(v=>relOf[v].line)).size>1)shared.set(cKey(e),{ti:clean(e.ti)||e.ti,t:e.t,ids:[],vs:new Set(vs),es:[e],c:e.c[0],d:e.d})}
+for(const s of shared.values()){s.vs=[...s.vs];s.anchor=s.vs.map(v=>rk(relOf[v])).sort().at(-1)}}
+group();
+// backports (extract.py): versions of newer lines that the change, as shipped in version v, was ported from
+const BPT={};for(const e of D.entries)if(e.bp)for(const k of e.k||[])(BPT[k]=BPT[k]||[]).push(e.bp);
+const bpOf=(x,v)=>[...new Set([...x.ids.flatMap(t=>BPT[t.id]||[]),...(x.es||[]).map(e=>e.bp||{})].flatMap(b=>b[v]||[]))];
+const vName=v=>relOf[v]&&relOf[v].un?relOf[v].snap:v;
+const bpTag=x=>x.bp&&x.bp.length?`<span class="bpm" title="${esc("Also in "+x.bp.map(vName).join(", ")+" as a different commit (same ticket or message)")}">backport</span>`:"";
 function changes(r){
  const m=new Map();
  for(const t of r.tickets){const ti=clean(t.ti)||t.ti,k=ti.toLowerCase();if(!m.has(k))m.set(k,{ti,t:t.t,ids:[]});const x=m.get(k);x.ids.push(t);const sk=shKey[r.v+"|"+t.id];if(sk){x.sh=sk;x.vs=shared.get(sk).vs}}
- for(const [k,s] of shared)if(s.vs.includes(r.v)&&!m.has(k)&&!ALN.has(r.v+"|"+k))m.set(k,{ti:s.ti,t:s.t,ids:s.ids,sh:k,vs:s.vs});
+ for(const [k,s] of shared)if(s.vs.includes(r.v)&&!m.has(k)&&!ALN.has(r.v+"|"+k))m.set(k,{ti:s.ti,t:s.t,ids:s.ids,sh:k,vs:s.vs,es:s.es,c:s.c,d:s.d});
  let out=[...m.values()].filter(x=>!(x.sh&&ALN.has(r.v+"|"+x.sh)));
- if(!r.tickets.length){const seen=new Set();
-  for(const e of byV[r.v]||[]){if(!["breaking","feature","fix","improvement"].includes(e.t))continue;const ti=clean(e.ti)||e.ti,k=ti.toLowerCase();if(seen.has(k)||ti.split(/\s+/).filter(Boolean).length<MINW)continue;seen.add(k);out.push({ti,t:e.t,ids:[],c:e.c[0],d:e.d})}}
+ // every other ticketless change, whatever its type or title; those of one release with the same title are one item
+ const same=new Map();
+ for(const e of byV[r.v]||[]){if((e.k||[]).length||shared.has(cKey(e)))continue;const ti=clean(e.ti)||e.ti,k=ti.toLowerCase(),x=same.get(k);
+  if(x)x.es.push(e);else same.set(k,{ti,t:e.t,ids:[],es:[e],c:e.c[0],d:e.d})}
+ out.push(...same.values());
+ out.forEach(x=>x.bp=bpOf(x,r.v));
  out.forEach(x=>x.tp=topic(x.ti+" "+x.ids.map(i=>i.ti).join(" ")));
  return out}
 function txt(x){const href=x.ids.find(i=>i.u)?.u,t=esc(cap(x.ti));
  return href?`<a href="${esc(href)}" target="_blank" rel="noopener">${t}</a>`:`<span class="tx">${t}</span>`}
 const DOTT={breaking:"Breaking change: needs action when upgrading",feature:"Feature: new capability",fix:"Fix: a bug was fixed",improvement:"Improvement: existing behaviour made better"};
 const dotOf=x=>`<span class="dot" title="${DOTT[x.t]||"Other: type not given by the ticket or commit"}" style="background:var(--${["breaking","feature","fix","improvement"].includes(x.t)?x.t:"other"})"></span>`;
-const hit=(x,q)=>!q||(x.ti+" "+x.ids.map(i=>i.id).join(" ")+" "+(x.vs||[]).join(" ")+" "+tagsOf(x).join(" ")).toLowerCase().includes(q);
+// every commit can be found by its subject or hash, also those grouped under a ticket
+const EBT={};for(const e of D.entries)for(const k of e.k||[])(EBT[k]=EBT[k]||[]).push(e);
+const commitText=x=>[...x.ids.flatMap(t=>EBT[t.id]||[]),...(x.es||[])].flatMap(e=>[...(e.s||[]),...e.c]).join(" ");
+// the search text of a change is built once; group() drops the changes, so an AI labels switch builds it again
+const ST=new WeakMap();
+const searchText=x=>{let s=ST.get(x);if(s===undefined)ST.set(x,s=(x.ti+" "+x.ids.map(i=>i.id).join(" ")+" "+(x.vs||[]).join(" ")+" "+tagsOf(x).join(" ")+(x.bp&&x.bp.length?" backport":"")+" "+commitText(x)).toLowerCase());return s};
+const hit=(x,q)=>!q||searchText(x).includes(q);
 // merge neighbouring changes of one version that share a two-word phrase (e.g. "remote passcode")
 const STOP=new Set("the a an and or of to for in on at by with from is are be now no not can new its it as into when this that than then also added add fix fixed update updated support adds".split(" "));
 const bigr=t=>{const w=t.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(x=>x.length>2&&!STOP.has(x)).map(x=>x.slice(0,7));const s=new Set();for(let i=1;i<w.length;i++)s.add(w[i-1]+" "+w[i]);return s};
@@ -235,20 +278,24 @@ function mergeSeq(list){const a=list.slice().sort((p,q)=>itemD(p)<itemD(q)?1:-1)
    const m=out.at(-1);m.merged.push(x);m.ids.push(...x.ids);xb.forEach(b=>m.bg.add(b));m.dLo=itemD(x);m.d=m.dHi;continue}}
   out.push(x)}
  return out}
-function render(){ITEMS.length=0;const q=document.getElementById("q").value.trim().toLowerCase();
+let qT=0; // pending search, see the "q" input; any render already uses the current text
+function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById("q").value.trim().toLowerCase();
+ if(/^[0-9a-f]{11,40}$/.test(q))q=q.slice(0,10); // a full hash: the page keeps the first 10 characters
  lanes(q);
  const vis=D.releases.filter(r=>on.hf||!r.hf);
  const cols=LINES,ci=l=>cols.indexOf(l)+2;
  // cards: header + items, each item dated by its first commit, clamped into the version's range
  const cards=[];
- for(const r of vis){const cs=changes(r);const rq=q&&(r.v+" "+r.date).toLowerCase().includes(q);
+ for(const r of vis){const cs=CH[r.v]||(CH[r.v]=changes(r));const rq=q&&(r.v+" "+r.date).toLowerCase().includes(q);
   const list=mergeSeq(q&&!rq?cs.filter(x=>hit(x,q)):cs);if(q&&!rq&&!list.length)continue;cards.push({r,list})}
  const lineCards={};cards.forEach(c=>(lineCards[c.r.line]=lineCards[c.r.line]||[]).push(c));
  // an unreleased card of a line still active (not in meta.closedLines) heads its column at the newest date, whatever its last commit
  const TOP=D.releases.map(r=>r.date).sort().at(-1);
  for(const l in lineCards){const a=lineCards[l].sort((x,y)=>x.r.date<y.r.date?-1:x.r.date>y.r.date?1:(x.r.un?1:-1));a.forEach((c,i)=>{c.hi=c.r.un&&!CLOSED[c.r.line]?TOP:c.r.date;c.lo=i?a[i-1].hi:"0000"})}
- const dk=(c,d)=>d;
- const clamp=(c,d)=>{let k=dk(c,d||c.r.date);if(k>c.hi)k=c.hi;if(k<=c.lo)k=c.hi;return k};
+ // a change older than its version's range (written before the previous release, merged after it) goes to the bottom of
+ // the range, the day after lo, so that it is never above a newer change
+ const place=(d,lo,hi)=>{if(d>hi)return hi;if(d>lo)return d;const n=new Date(ms(lo)+864e5).toISOString().slice(0,10);return n<hi?n:hi};
+ const clamp=(c,d)=>place(d||c.r.date,c.lo,c.hi);
  const P=[];
  for(const c of cards){P.push({k:c.hi,ph:0,col:ci(c.r.line),c,head:true});
   for(const x of c.list){const d=x.d||x.ids.map(i=>i.d).filter(Boolean).sort()[0];P.push({k:clamp(c,d),d0:d||c.r.date,ph:1,col:ci(c.r.line),c,x})}}
@@ -261,15 +308,17 @@ function render(){ITEMS.length=0;const q=document.getElementById("q").value.trim
  for(let i=P.length-1;i>=0;i--)if(drop.has(P[i]))P.splice(i,1);
  for(const ps of Object.values(sh)){if(ps.length<2)continue;
   const lo=ps.map(p=>p.c.lo).sort().at(-1),hi=ps.map(p=>p.c.hi).sort()[0];if(lo>=hi)continue;
-  let k=ps.map(p=>p.d0).sort()[0];if(k<=lo||k>hi)k=hi;
-  const g={ps,k};ps.forEach(p=>{p.k=k;p.g=g})}
- // rows: date desc, headers first, then one slot per item per column (a shared group takes the same slot everywhere)
- P.sort((a,b)=>a.k<b.k?1:a.k>b.k?-1:a.ph-b.ph);
+  const d=ps.map(p=>p.d0).sort()[0],k=place(d,lo,hi);
+  const g={ps,k,d};ps.forEach(p=>{p.k=k;p.g=g})}
+ // rows: position date desc, headers first, then real date desc (shared first on the same date); each item takes the next
+ // slot of its column, a shared group the same slot in all its columns
+ const real=p=>p.g?p.g.d:p.d0||"";
+ P.sort((a,b)=>a.k<b.k?1:a.k>b.k?-1:a.ph-b.ph||(real(a)<real(b)?1:real(a)>real(b)?-1:!!b.g-!!a.g));
  let rowN=2;const rows=[];let i=0;
  while(i<P.length){const k=P[i].k,ph=P[i].ph;let j=i;while(j<P.length&&P[j].k===k&&P[j].ph===ph)j++;
-  const grp=P.slice(i,j),used={};let maxS=0;const doneG=new Set();
-  for(const p of grp){if(p.g){if(doneG.has(p.g))continue;doneG.add(p.g);let s=0;while(p.g.ps.some(q=>used[q.col+"|"+s]))s++;p.g.ps.forEach(q=>{used[q.col+"|"+s]=1;q.slot=s});maxS=Math.max(maxS,s+1)}}
-  for(const p of grp){if(p.g)continue;let s=0;while(used[p.col+"|"+s])s++;used[p.col+"|"+s]=1;p.slot=s;maxS=Math.max(maxS,s+1)}
+  const grp=P.slice(i,j),next={};let maxS=0;const doneG=new Set();
+  for(const p of grp){if(p.g){if(doneG.has(p.g))continue;doneG.add(p.g)}
+   const qs=p.g?p.g.ps:[p],s=Math.max(...qs.map(q=>next[q.col]||0));qs.forEach(q=>{q.slot=s;next[q.col]=s+1});maxS=Math.max(maxS,s+1)}
   for(const p of grp)p.row=rowN+p.slot;for(let s=0;s<maxS;s++)rows.push(k);rowN+=maxS;i=j}
  const N=rowN;let h="";
  cols.forEach(l=>{const tg=D.releases.filter(r=>r.line===l&&!r.un).sort((a,b)=>ms(a.date)-ms(b.date));
@@ -284,68 +333,89 @@ function render(){ITEMS.length=0;const q=document.getElementById("q").value.trim
   h+=`<div class="vc frame${r.un?" un":""}${r.hf?" hf":""}${sel.v===r.v?" sel":""}" id="c-${esc(r.v)}" style="grid-column:${p.col};grid-row:${p.row}/${nx.length?Math.min(...nx):N}"></div>`;
   const badge=r.un?`<span class="badge" style="color:var(--un)">unreleased</span>`:r.hf?`<span class="badge" style="color:var(--mut)">hotfix</span>`:"";
   const tag=r.un?`${esc(r.frm)}..${esc(r.to)}`:esc(r.v),n=(byV[r.v]||[]).length;
-  h+=`<div class="vc body" style="grid-column:${p.col};grid-row:${p.row}"><div class="vh"><span class="ver">${esc(r.un?r.snap:r.v)}</span><span class="gt" title="git ${r.un?"range":"tag"}">${tag}</span><span class="date">${r.un?"last commit ":""}${esc(r.date)}</span>${badge}</div>${lineage(r)}<div class="foot">${r.tickets.length} tickets · ${n} changes in git${c.list.length?"":" · no notable changes"}</div></div>`}
+  h+=`<div class="vc body" style="grid-column:${p.col};grid-row:${p.row}"><div class="vh"><button class="go ver" data-go="${esc(r.v)}" title="Go to the top of this version">${esc(r.un?r.snap:r.v)}</button><button class="go gt" data-go="${esc(r.v)}" title="git ${r.un?"range":"tag"}: go to the top of this version">${tag}</button><span class="date">${r.un?"last commit ":""}${esc(r.date)}</span>${badge}</div>${lineage(r)}<div class="foot">${r.tickets.length} tickets · ${n} changes in git${c.list.length?"":" · no changes"}</div></div>`}
+ const top={};for(const p of P)if(!p.head&&!(top[p.c.r.v]?.row<=p.row))top[p.c.r.v]=p;
  const drawn=new Set();
- for(const p of P){if(p.head)continue;const x=p.x,d=p.g?p.k:p.d0;
+ for(const p of P){if(p.head)continue;const x=p.x,d=real(p);
   if(p.g&&!drawn.has(p.g)){drawn.add(p.g);const cs=p.g.ps.map(q=>q.col);h+=`<div class="bl" style="grid-column:${Math.min(...cs)}/${Math.max(...cs)+1};grid-row:${p.row}"></div>`}
-  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}" class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} changes`:""}</span>${x.merged?`<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
+  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} changes`:""}</span>${x.merged?`<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
  const el=document.getElementById("cols");
  el.style.gridTemplateColumns=`64px repeat(${cols.length},300px)`;
  el.innerHTML=cards.length?h+`<svg class="links"></svg>`:`<div class="empty">No release matches.</div>`;
  links()}
 // dashed connectors between the same change in different versions
 function links(){const el=document.getElementById("cols"),svg=el.querySelector("svg.links");if(!svg)return;
- const o=el.getBoundingClientRect();svg.setAttribute("width",el.scrollWidth);svg.setAttribute("height",el.scrollHeight);
  const g={};el.querySelectorAll(".it.sh").forEach(li=>(g[li.dataset.sh]=g[li.dataset.sh]||[]).push(li));
- let p="";for(const [k,ls] of Object.entries(g)){if(ls.length<2)continue;
+ const pairs=Object.entries(g).filter(([,ls])=>ls.length>1),o=pairs.length?el.getBoundingClientRect():null;
+ let p="",x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const [k,ls] of pairs){
   const pts=ls.map(li=>{const b=li.getBoundingClientRect();return {l:b.left-o.left,r:b.right-o.left,y:b.top-o.top+b.height/2}}).sort((a,b)=>a.l-b.l);
+  for(const t of pts){x0=Math.min(x0,t.l-10);x1=Math.max(x1,t.r+10);y0=Math.min(y0,t.y-10);y1=Math.max(y1,t.y+10)}
   for(let i=1;i<pts.length;i++){const a=pts[i-1],c=pts[i];
    if(Math.abs(a.l-c.l)<5){const x=a.l-6;p+=`<path data-sh="${esc(k)}" d="M${a.l} ${a.y}H${x}V${c.y}H${c.l}"/>`;continue}
    const m=(a.r+c.l)/2;p+=`<path data-sh="${esc(k)}" d="M${a.r} ${a.y}H${m}V${c.y}H${c.l}"/>`}}
- svg.innerHTML=p;
+ // the svg covers only its connectors, not the whole page
+ const w=p?x1-x0:0,ht=p?y1-y0:0;svg.setAttribute("width",w);svg.setAttribute("height",ht);svg.setAttribute("viewBox",p?`${x0} ${y0} ${w} ${ht}`:"0 0 0 0");
+ svg.style.left=(p?x0:0)+"px";svg.style.top=(p?y0:0)+"px";svg.innerHTML=p;
  el.querySelectorAll(".it.sh").forEach(li=>{const on=v=>{el.querySelectorAll(`[data-sh="${CSS.escape(li.dataset.sh)}"]`).forEach(n=>n.classList.toggle("hot",v))};li.onmouseenter=()=>on(true);li.onmouseleave=()=>on(false)})}
-addEventListener("resize",()=>links());
 // hover card on a change: issue tracker, GitLab and copy actions
 const GL=(D.meta&&D.meta.gitlabUrl)||"",TRK=(D.meta&&D.meta.tracker)||"Tracker";
-const AI=D.ai||{};
+let AI=D.ai||{};
+// "AI labels" button, shown when the page has AI text: off = the original ticket titles (ti0, kept by render.py), no AI
+// descriptions, titles or tags, also in the search; everything stays in the page data
+function setAI(v){on.ai=v;AI=v?D.ai||{}:{};
+ for(const r of D.releases)for(const t of r.tickets)if(t.ti0){t.ti1??=t.ti;t.ti=v?t.ti1:t.ti0}
+ group()}
+const aib=document.getElementById("ai");
+aib.hidden=!(Object.values(AI).some(a=>a.desc||a.title||(a.tags||[]).length)||D.releases.some(r=>r.tickets.some(t=>t.ti0)));
+aib.onclick=()=>{setAI(!on.ai);aib.setAttribute("aria-pressed",on.ai);tipEl.hidden=true;render()};
 // component tags written by enrich (llm.changeTags): per ticket, or "commit:<sha>" for a ticketless change; a merged item has all of them
 const TAGS=(D.meta&&D.meta.tags)||[],tagHue=g=>{const i=TAGS.indexOf(g);return i<0?null:Math.round(i*360/TAGS.length)};
 const tagChip=g=>{const h=tagHue(g);return `<span class="tg"${h===null?"":` style="--h:${h}"`} title="Component, tagged by an LLM from the commit messages">${esc(g)}</span>`};
-const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMap(t=>(AI[t.id]||{}).tags||[]):(AI["commit:"+m.c]||{}).tags||[]))];
+const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMap(t=>(AI[t.id]||{}).tags||[]):(m.es||[{c:[m.c]}]).flatMap(e=>(AI["commit:"+e.c[0]]||{}).tags||[])))];
 const COMMITS={};for(const e of D.entries)for(const k of e.k||[])(COMMITS[k]=COMMITS[k]||[]).push(...e.c);
 const AUT={},AUC={};for(const e of D.entries){const au=e.au||[];for(const k of e.k||[])(AUT[k]=AUT[k]||[]).push(...au);for(const c of e.c)AUC[c]=au}
-const authorsOf=m=>[...new Set(m.ids.length?m.ids.flatMap(t=>AUT[t.id]||[]):(AUC[m.c]||[]))];
+const authorsOf=m=>[...new Set(m.ids.length?m.ids.flatMap(t=>AUT[t.id]||[]):(m.es||[{c:[m.c]}]).flatMap(e=>AUC[e.c[0]]||[]))];
 const authLine=a=>a.length?`<div class="tcm">Author${a.length>1?"s":""}: <span class="tau">${a.slice(0,6).map(esc).join(", ")}${a.length>6?` +${a.length-6}`:""}</span></div>`:"";
 const ITEMS=[];
 const tipEl=document.createElement("div");tipEl.className="tip";tipEl.hidden=true;document.body.appendChild(tipEl);
-let tipT=null;
+// tipT: pending close, openT: pending open, overIt: change under the pointer, tipIt: change the card was built for
+let tipT=null,openT=null,overIt=null,tipIt=null;
 function tipHtml(x){const subs=x.merged||[x];let h="";
  for(const m of subs){h+=`<div class="tr"><div class="tt">${esc(cap(m.ti))}</div>`;
   if(m.ids.length)for(const t of m.ids){const cs=[...new Set(COMMITS[t.id]||[])];
    h+=`<div class="ta"><code>${esc(t.id)}</code>${t.u?`<a href="${esc(t.u)}" target="_blank" rel="noopener">${esc(TRK)} ↗</a>`:""}<a href="${GL}/-/merge_requests?scope=all&state=all&search=${encodeURIComponent(t.id)}" target="_blank" rel="noopener">GitLab MRs ↗</a><button data-copy="${esc(t.id)}">Copy ID</button></div>`;
    {const at=AI[t.id]&&AI[t.id].title,ab=`<span class="aib" title="Short title written by ${esc((AI[t.id]&&AI[t.id].titleModel)||"an LLM")}">AI title</span>`;
-    if(t.ti0)h+=`<div class="tcm">${ab}was: ${esc(t.ti0)}</div>`;else if(at&&at!==t.ti)h+=`<div class="tcm">${ab}<span class="tau">${esc(at)}</span></div>`}
+    if(t.ti0&&on.ai)h+=`<div class="tcm">${ab}was: ${esc(t.ti0)}</div>`;else if(at&&at!==t.ti)h+=`<div class="tcm">${ab}<span class="tau">${esc(at)}</span></div>`}
    if(cs.length)h+=`<div class="tcm">Commits: ${cs.slice(0,6).map(c=>`<a href="${GL}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`).join(" ")}${cs.length>6?` +${cs.length-6}`:""}</div>`}
   for(const t of m.ids||[])if(AI[t.id]&&AI[t.id].desc)h+=`<div class="tai"><span class="aib" title="Generated by ${esc(AI[t.id].model||"an LLM")} on ${esc((AI[t.id].at||"").slice(0,10))} from the merge request descriptions and commit messages">AI</span>${esc(AI[t.id].desc)}</div>`;
-  if(m.ids.length);else if(m.c)h+=`<div class="tcm">Commit: <a href="${GL}/-/commit/${esc(m.c)}" target="_blank" rel="noopener">${esc(m.c.slice(0,8))}</a> <span class="mut">(no ticket)</span></div>`;
+  if(!m.ids.length&&m.es){const cs=[...new Set(m.es.flatMap(e=>e.c))];
+   h+=`<div class="tcm">Commit${cs.length>1?"s":""}: ${cs.slice(0,6).map(c=>`<a href="${GL}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`).join(" ")}${cs.length>6?` +${cs.length-6}`:""} <span class="mut">(no ticket)</span></div>`}
+  if(m.bp&&m.bp.length)h+=`<div class="tcm">${bpTag(m)} Also in ${m.bp.map(v=>vlink(v,vName(v))).join(", ")}</div>`;
   h+=authLine(authorsOf(m));
   h+=`</div>`}
- if(x.vs&&x.vs.length>1)h+=`<div class="tcm">Shipped in ${esc(x.vs.map(v=>relOf[v].un?relOf[v].snap:v).join(", "))}</div>`;
+ if(x.vs&&x.vs.length>1)h+=`<div class="tcm">Shipped in ${x.vs.map(v=>vlink(v,vName(v))).join(", ")}</div>`;
  return h+`<div class="ta"><button data-copy="${esc(subs.map(m=>cap(m.ti)).join("\n"))}">Copy text</button></div>`}
-document.getElementById("cols").addEventListener("mouseover",e=>{const it=e.target.closest(".it");if(!it||it.dataset.ix===undefined)return;
- clearTimeout(tipT);tipEl.innerHTML=tipHtml(ITEMS[+it.dataset.ix]);tipEl.hidden=false;
- const b=it.getBoundingClientRect(),w=tipEl.offsetWidth,hh=tipEl.offsetHeight;
+function showTip(it){if(it.isConnected===false)return; // a render replaced it meanwhile
+ const b=it.getBoundingClientRect();
+ tipIt=it;tipEl.innerHTML=tipHtml(ITEMS[+it.dataset.ix]);tipEl.hidden=false;
+ const w=tipEl.offsetWidth,hh=tipEl.offsetHeight;
  let x=b.right+6;if(x+w>innerWidth-8)x=Math.max(8,b.left-w-6);let y=Math.min(b.top,innerHeight-hh-8);
- tipEl.style.left=x+"px";tipEl.style.top=Math.max(8,y)+"px"});
-const hideTip=()=>{clearTimeout(tipT);tipT=setTimeout(()=>tipEl.hidden=true,250)};
-document.getElementById("cols").addEventListener("mouseout",e=>{if(e.target.closest(".it"))hideTip()});
-tipEl.onmouseenter=()=>clearTimeout(tipT);tipEl.onmouseleave=hideTip;
+ tipEl.style.left=x+"px";tipEl.style.top=Math.max(8,y)+"px"}
+// the card is built once per change, after a short pause on it; moving inside the change does nothing
+document.getElementById("cols").addEventListener("mouseover",e=>{const it=e.target.closest(".it");if(!it||it.dataset.ix===undefined||it===overIt)return;
+ overIt=it;clearTimeout(tipT);clearTimeout(openT);
+ if(it!==tipIt||tipEl.hidden)openT=setTimeout(()=>showTip(it),100)});
+const hideTip=()=>{overIt=null;clearTimeout(openT);clearTimeout(tipT);tipT=setTimeout(()=>tipEl.hidden=true,250)};
+document.getElementById("cols").addEventListener("mouseout",e=>{const it=e.target.closest(".it");if(it&&!it.contains(e.relatedTarget))hideTip()});
+tipEl.onmouseenter=()=>{clearTimeout(tipT);clearTimeout(openT)};tipEl.onmouseleave=hideTip;
 tipEl.onclick=e=>{const b=e.target.closest("button[data-copy]");if(!b)return;navigator.clipboard.writeText(b.dataset.copy).then(()=>{const o=b.textContent;b.textContent="Copied";setTimeout(()=>b.textContent=o,1000)})};
-addEventListener("scroll",()=>{if(!tipEl.matches(":hover"))tipEl.hidden=true},{passive:true});
+// scrolling moves changes under a still pointer: each scroll cancels the pending card
+addEventListener("scroll",()=>{clearTimeout(openT);overIt=null;if(!tipEl.hidden&&!tipEl.matches(":hover"))tipEl.hidden=true},{passive:true});
 
-const setHH=()=>document.documentElement.style.setProperty("--hh",document.querySelector("header").offsetHeight+"px");setHH();addEventListener("resize",setHH);
-document.getElementById("q").oninput=render;render();
-const R=D.review,M=D.meta||{};let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support branch and on the develop branch (unreleased)${M.tracker?`, and the ${esc(M.tracker)} release notes (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ${esc(M.tracker)} lists for it`:""}. Release, merge and version-bump commits are left out.${M.firstFrom?` The first release counts from ${esc(M.firstFrom)}.`:""}</p>`;
+// --hh is inherited by every element: set it only when the header height changes
+let hh0=-1;const setHH=()=>{const h=document.querySelector("header").offsetHeight;if(h!==hh0){hh0=h;document.documentElement.style.setProperty("--hh",h+"px")}};setHH();
+document.getElementById("q").oninput=()=>{clearTimeout(qT);qT=setTimeout(render,200)};render();
+const R=D.review,M=D.meta||{};let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support branch and on the develop branch (unreleased)${M.tracker?`, and the ${esc(M.tracker)} release notes (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ${esc(M.tracker)} lists for it`:""}. Left out: merge commits${(M.excludePatterns||[]).length?`, and commits whose subject matches ${M.excludePatterns.map(p=>`<code>${esc(p)}</code>`).join(" or ")}`:""}.${M.firstFrom?` The first release counts from ${esc(M.firstFrom)}.`:""}</p>`;
 const TO=R.trackerOnly||[];
 if(M.tracker)rv+=`<h3>${esc(M.tracker)} tickets with no matching git commit (${TO.length})</h3><table><tr><th>Ticket</th><th>Title</th><th>${esc(M.tracker)} versions</th></tr>${TO.map(t=>`<tr><td><a class="tk" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.ticket)}</a></td><td>${esc(t.title)}</td><td>${esc(t.versions.join(", "))}</td></tr>`).join("")}</table>`;
 if(M.tracker)rv+=`<h3>Version differs between git and ${esc(M.tracker)} (${R.versionMismatch.length})</h3><table><tr><th>Ticket</th><th>Shipped per git</th><th>Listed in ${esc(M.tracker)}</th></tr>${R.versionMismatch.map(m=>`<tr><td class="tk">${esc(m.ticket)}</td><td>${esc(m.git.join(", "))}</td><td>${esc(m.tracker.join(", "))}</td></tr>`).join("")}</table>`;

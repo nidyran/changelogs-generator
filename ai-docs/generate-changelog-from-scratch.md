@@ -31,7 +31,9 @@ paths in it are relative to the config file's folder) and set:
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
 | `versions.closedLines` | lines no longer supported, with the message shown |
 | `dedup.ticketRegex` | ticket IDs of the repository (default: any `ABC-123`) |
-| `dedup.noiseRegex`, `dedup.commitTypes` | commits to drop, conventional-commit type map |
+| `dedup.excludePatterns` | list of regexes searched in the commit subject (case ignored): a commit matching one is left out; an empty list keeps everything |
+| `dedup.subjectMinWords`, `dedup.subjectMaxDays` | limits for grouping commits by message (section 3) |
+| `dedup.commitTypes` | conventional-commit type map |
 | `authors.aliases`, `authors.validNameRegex` | display name for an author name or email (e.g. `"=": "Bilel Gharbi"`); what counts as a full name |
 | `llm.*` | endpoint, model, API-key env variable, `workers` (10), system prompt (names the product) |
 
@@ -51,17 +53,24 @@ python changelog.py --config <cfg> extract
    - each support branch: from the last tag of its line to the branch (unreleased)
    - develop: from `versions.develop.from` to `versions.develop.ref` (unreleased)
    - merge commits are excluded (`--no-merges`)
-2. **Noise filter**: commits whose subject matches `dedup.noiseRegex` (release plugin, merges, version bumps, WIP) are dropped.
+2. **Exclusions**: commits whose subject matches one of `dedup.excludePatterns` (release commits, version bumps and starts, `Merge branch` subjects, rebases and conflict fixes, `ci:` commits, generic test and sonar messages, patch and test releases) are left out, and each pattern's subjects are logged. Nothing else is filtered: not by ticket, type or title length.
 3. **Tickets**: IDs matching `dedup.ticketRegex` in the commit **subject** (the body is not read).
 4. **Type**: from the conventional-commit prefix (`feat`, `fix`, ...; `!` or `BREAKING` -> breaking), else from the first verb.
 5. **Authors**: every commit's author (`%aN`/`%aE`, so the repository's `.mailmap` applies) is added to its change's `authors` as a key (lower-case email, else the name), one per email, first-seen order. `people[key]` in `git.json` keeps the email and every name written with it, with commit counts.
 6. **Deduplication into changes** (released ranges are processed first, oldest first), a commit joins an existing change when it shares:
    - a ticket ID, or
-   - a `git patch-id` (same code change, e.g. a cherry-pick), or
-   - for ticketless commits of at least `subjectMinWords` words: the same normalized subject within `subjectMaxDays`
+   - the same normalized message and author time (a cherry-pick keeps its author date), or
+   - from `subjectMinWords` words on: the same normalized message, within `subjectMaxDays` of the change's first commit
+
+   A message never joins two changes that both have tickets. No patch or diff is read.
    
    A change lives at its first version; the other versions it shipped in go to `also`.
-   A commit with several tickets is one change carrying them all. Ticketless commits stay one change each.
+   A commit with several tickets is one change carrying them all. A ticketless commit that matches nothing is its own change.
+7. **Backports**: a version is marked when a newer line has a different commit with the same ticket or message, and neither
+   line's history (`git rev-list`) contains the other's commit. Commits inherited from a common branch and fixes merged into
+   the newer line are not marked. Stored in `backports`, then `entries[].bp` (`{version: [newer versions]}`); the page shows a
+   `backport` badge. A port is inferred, not proven: two separate fixes for one ticket, or sharing a common message, can be
+   marked, and a port with another message and no shared ticket is not.
 
 ## 4. Build: -> `meta`, `releases`, `entries`, `review` sections
 
@@ -72,7 +81,7 @@ python changelog.py --config <cfg> build
 - groups changes per release and lists each release's tickets
 - ticket titles come from the commit subjects (no reworded-titles file; the tracker is never called)
 - adds the tracker link to each ticket (`tracker.taskUrl`)
-- reads each release's lineage from git into `releases[].fk`: the fork point with the head before it (`git merge-base`), the last release before the fork (`base`, `after` commits), new commits (`ahead`), commits of the previous head left out (`behind`) and the releases of its line left out (`missing`); release and version commits (`dedup.noiseRegex`) are not counted. The page shows it under each release header
+- reads each release's lineage from git into `releases[].fk`: the fork point with the head before it (`git merge-base`), the last release before the fork (`base`, `after` commits), new commits (`ahead`), commits of the previous head left out (`behind`) and the releases of its line left out (`missing`); commits matching `dedup.excludePatterns` are not counted. The page shows it under each release header
 - resolves each author key to a display name in `entries[].au`:
   1. an alias in `authors.aliases`, looked up by email, then by each name used with that email (case ignored)
   2. else the most used name of that email that matches `authors.validNameRegex` (at least two words of letters), so `nidhal.ben-yarou` becomes `Nidhal Ben Yarou` when both share an email
@@ -119,7 +128,7 @@ Reads `out/changelog.json` and `out/ai-data-cache.json` without changing them an
 
 `out/changelog.html`
 
-Hovering a change shows its card: ticket links, commits, the authors of the ticket's commits (or of the commit, for a ticketless change; at most 6 names, then `+N`) and the AI description.
+Hovering a change shows its card: ticket links, commits, the authors of the ticket's commits (or of the commit, for a ticketless change; at most 6 names, then `+N`) and the AI description. `AI labels` shows or hides all AI text. Clicking a version number or tag goes to the top of that version.
 
 ## Shortcuts and updates
 
@@ -129,5 +138,4 @@ Hovering a change shows its card: ticket links, commits, the authors of the tick
 ## Progress output
 
 Every step prints flushed progress lines prefixed with the time elapsed in that step (`[mm:ss]`, from `common.log`), and `changelog.py` prints `== [n/N] <step>` and `== <step> done in Xs`.
-`extract` logs each range as `[i/N] <version>: <from>..<to>, <total> commits`. During its slowest part (`git log -p | git patch-id`, streamed) it prints `patch-ids: <done>/<total> commits` every 5 s (`PROGRESS_SECONDS`). It then logs the commits that are new, already seen or noise, and how long the range took.
-The first range (`4.0.0-ALPHA1..4.0.0`, about 2000 commits and 765k inserted lines) takes by far the longest. Commits with an empty diff get no patch-id, so `<done>` can end below `<total>`.
+`extract` logs each range as `[i/N] <version>: <from>..<to>, <total> commits`. It then logs the commits that are new, already seen or excluded, and how long the range took. At the end it lists each exclusion pattern with its commit count and subjects, then the number of changes with a backport.

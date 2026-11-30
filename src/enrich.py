@@ -71,6 +71,15 @@ def inputs(doc, tid, commits, refresh):
     return data
 
 
+def tracker_data(trk, tid):
+    """(tracker data or None, error or None). A tracker that is unreachable or refuses the ticket gives no data:
+    the LLM then writes the text from the merge requests and commit messages alone."""
+    try:
+        return trk.get(tid), None
+    except (RuntimeError, SystemExit) as e:
+        return None, e
+
+
 def tracker_part(inp, desc=True):
     """The ticket as written in the issue tracker (tracker.py): its name, and its description unless desc is False."""
     t = inp.get("tracker")
@@ -271,11 +280,10 @@ def main():
     def one(n, t):
         i = t["id"]
         inp = inputs(data, i, commits.get(i, []), a.refresh_inputs)
-        try:
-            inp = dict(inp, tracker=trk.get(i))
-        except RuntimeError as e:  # tracker unreachable after retries: the ticket waits for the next run
-            with lock: print(f"  {e}", flush=True); done["failed"] += 1
-            return
+        trk_data, trk_err = tracker_data(trk, i)
+        if trk_err:
+            with lock: print(f"  {i}: no tracker data, written from MRs and commits: {trk_err}", flush=True)
+        inp = dict(inp, tracker=trk_data)
         nd, nt, ng = need_desc(i), need_title(i), need_tags(i)
         with lock:
             print(f"[{n}/{len(todo)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"

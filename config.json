@@ -35,14 +35,24 @@
       "version": "1.2.0 (unreleased)",
       "line": "1.2.x",
       "from": "1.1.0",
-      "ref": "develop"
+      "ref": "origin/develop"
     },
     "closedLines": {
       "1.0.x": "1.0.x is no longer supported: no further releases or fixes."
     }
   },
   "dedup": {
-    "noiseRegex": "(maven-release-plugin|^merge |^merged |bump (the )?version|prepare (for )?(next )?(development|release)|^release[ :/-]|chore\\(release\\)|update (project )?version|set version|^v?\\d+\\.\\d+\\.\\d+(-snapshot)?$|^wip\\b)",
+    "excludePatterns": [
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?release v?\\d+(\\.\\d+)+(-\\w+)?$|^chore\\(release\\): publish new version$",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(set|update) version (to |from \\S+ to )v?\\d+(\\.\\d+)+(-\\w+)*( in pom\\.xml)?$",
+      "^(Merge (remote-tracking )?branch(es)? '|Merge tag ')",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(release number for|start( bankerise version)?|continue|(increment|push|change) versions?( snapshot| to)?) v?\\d+(\\.\\d+)+(-\\w+)*( as the next version)?$",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(rebase (from|with) develop|rebase develop into release v?\\d+(\\.\\d+)+(-\\w+)*|merge release branch into develop|(resolve|fix) conflicts?)$",
+      "^ci(\\([^)]*\\))?!?:",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(fix|add) ((unit|integration) )?tests?$",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?((bo )?sonar enhancements?|fix sonar( issues?)?)$",
+      "^(\\w+(\\([^)]*\\))?!?:\\s*)?(patch|test qa release) v?\\d+(\\.\\d+)+(-\\w+)*$"
+    ],
     "ticketRegex": "\\b([A-Z][A-Z0-9]+-\\d+)\\b",
     "subjectMinWords": 3,
     "subjectMaxDays": 120,

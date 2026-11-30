@@ -121,14 +121,14 @@ def spans(tags):
     """Release tags grouped by line (first two numbers) into "first – last" spans, in version order."""
     groups = {}
     for t in sorted(tags, key=vkey):
-        groups.setdefault(".".join(t.split(".")[:2]), []).append(t)
+        groups.setdefault(".".join(t.lstrip("v").split(".")[:2]), []).append(t)
     return [g[0] if len(g) == 1 else f"{g[0]} – {g[-1]}" for g in groups.values()]
 
 
-def lineage(git, frm, to, is_release, glob, noise=lambda subject: False):
+def lineage(git, frm, to, is_release, glob, excluded=lambda subject: False):
     """Where a release starts: `to` compared with the head before it, `frm`.
-    git(*args) returns git's output (raises on failure); is_release(tag) keeps release tags only; noise(subject) marks
-    commits that carry no change (release / version bump commits, config dedup.noiseRegex), which are not counted.
+    git(*args) returns git's output (raises on failure); is_release(tag) keeps release tags only; excluded(subject)
+    is true for commits matching config dedup.excludePatterns, which are not counted.
     -> sha/date of the fork point (merge-base), base = last release tag before the fork and after = commits from it,
        ahead = commits only in `to`, behind = commits of `frm` not in `to`, missing = releases of frm's line after the base
        and up to `frm` with commits not in `to`; None when the two have no common history."""
@@ -138,18 +138,18 @@ def lineage(git, frm, to, is_release, glob, noise=lambda subject: False):
         return None
     if not sha:
         return None
-    left_out = lambda ref: [x for x in git("log", "--no-merges", "--format=%s", f"{to}..{ref}").splitlines() if not noise(x)]
+    left_out = lambda ref: [x for x in git("log", "--no-merges", "--format=%s", f"{to}..{ref}").splitlines() if not excluded(x)]
     try:
         desc = git("describe", "--tags", "--match", glob, "--exclude", "*-*", sha).strip()
     except Exception:
         desc = ""
     m = re.fullmatch(r"(.+)-(\d+)-g[0-9a-f]+", desc)
     base, after = (m.group(1), int(m.group(2))) if m else (desc or None, 0)
-    line = frm.split(".")[:2]
+    line = frm.lstrip("v").split(".")[:2]
     tags = lambda *a: {t for t in git("tag", *a, "-l", glob).split() if is_release(t)}
     # releases of frm's line after the base and up to frm, ancestors of frm or not (e.g. 4.3.4 when 4.4.0 forked after 4.3.3),
     # with real commits outside to's history: a tag on a release commit that was never merged back is not reported
-    older = {t for t in tags() if t.split(".")[:2] == line and vkey(t) <= vkey(frm) and (not base or vkey(t) > vkey(base))}
+    older = {t for t in tags() if t.lstrip("v").split(".")[:2] == line and vkey(t) <= vkey(frm) and (not base or vkey(t) > vkey(base))}
     missing = [t for t in older - tags("--merged", to) if left_out(t)]
     return dict(sha=sha[:10], date=git("log", "-1", "--format=%cs", sha).strip(), base=base, after=after,
                 ahead=int(git("rev-list", "--no-merges", "--count", f"{frm}..{to}").strip()), behind=len(left_out(frm)),

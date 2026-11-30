@@ -1,0 +1,411 @@
+import json, os, re, shutil, subprocess, sys, tempfile, unittest
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from changes import Changes, excluder, DAY
+
+TICKET = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as _f:
+    CONFIG = json.load(_f)
+DEV = "1.1.0 (unreleased)"
+
+
+# runs the whole page script on a stub DOM; c-* and t-* elements exist only when render() has drawn them
+PAGE_JS = r"""
+const els={},docOn={},winOn={},log=[];let gap=0,over=null,out=null,tip=null;
+// timers run at once; with timers=[] they wait for flush()
+let timers=null;
+globalThis.setTimeout=f=>timers?timers.push(f):(f(),0);globalThis.clearTimeout=id=>{if(timers&&id)timers[id-1]=null};
+globalThis.requestAnimationFrame=f=>setTimeout(f);
+const pending=()=>timers.filter(Boolean).length,flush=()=>{const t=timers;timers=[];t.forEach(f=>f&&f())};
+function el(id){const t={id,value:"",innerHTML:"",textContent:"",hidden:false,attrs:{},style:{setProperty(){}},offsetHeight:50,offsetWidth:100};
+ return new Proxy(t,{get(t,k){if(k in t)return t[k];
+  if(k==="setAttribute")return(n,v)=>t.attrs[n]=String(v);
+  if(k==="addEventListener")return(n,f)=>{if(n==="mouseover")over=f;if(n==="mouseout")out=f};
+  if(k==="querySelectorAll")return()=>[];
+  if(k==="querySelector"||k==="closest")return()=>null;
+  if(k==="getBoundingClientRect")return()=>({left:0,right:0,height:0,top:String(id).startsWith("t-")?gap:0});
+  if(k==="scrollIntoView")return o=>log.push([id,o.block,t.style.scrollMarginTop]);
+  return typeof k==="symbol"||/^on/.test(k)?undefined:()=>{}},set(t,k,v){t[k]=v;return true}})}
+const get=id=>els[id]||(els[id]=el(id));
+globalThis.document={title:"",body:el("body"),documentElement:el("html"),createElement:()=>tip=el("tip"),querySelector:get,
+ getElementById:id=>/^[ct]-/.test(id)&&!get("cols").innerHTML.includes(`id="${id}"`)?null:get(id),addEventListener:(n,f)=>docOn[n]=f};
+globalThis.innerHeight=900;globalThis.innerWidth=1400;globalThis.addEventListener=(n,f)=>(winOn[n]=winOn[n]||[]).push(f);globalThis.matchMedia=()=>({matches:false});
+const search=q=>{get("q").value=q;get("q").oninput()};
+const go=v=>{log.length=0;docOn.click({target:{closest:()=>({dataset:{go:v}})}});return log[0]||null};
+"""
+
+
+class ExcludeTest(unittest.TestCase):
+    def test_agreed_patterns(self):
+        ex = excluder(CONFIG["dedup"])
+        for s in ("chore(release): publish new version", "chore(): release 4.3.0", "feat(): release 4.0.0-BETA2",
+                  "chore: set version to 4.3.4-SNAPSHOT", "feat(PTFM-418): update version to 4.0.0-BETA1-SNAPSHOT",
+                  "chore: update version from 4.3.6-SNAPSHOT to 4.3.6 in pom.xml", "Merge branch 'a' into 'develop'"):
+            self.assertTrue(ex(s), s)
+        for s in ("feat(): merge groups", "fix: wip fixing docker build", "fix: release script version commit",
+                  "docs: prepare release notes", "chore: set version to 4.3.0-SNAPSHOT and fix deploy.sh script", "backoffice", ""):
+            self.assertIsNone(ex(s), s)
+
+    def test_agreed_noise_patterns(self):
+        """Versions, rebases and conflicts, CI, generic tests, generic sonar, patch releases: each by its own pattern only."""
+        ex, pats = excluder(CONFIG["dedup"]), CONFIG["dedup"]["excludePatterns"]
+        left_out = [
+            ("chore: start 4.3.8-SNAPSHOT", "chore(): start Bankerise version 4.2.0", "chore(): continue 4.2.0-SNAPSHOT",
+             "build: Release number for 4.0.0", "chore(): increment version snapshot 4.1.2", "chore(): push version 4.2.5-snaphot",
+             "build: change versions to 4.0.0-BETA2 as the next version"),
+            ("chore(): rebase from develop", "feat(): rebase with develop", "rebase develop into release 4.0.0-BETA1",
+             "merge release branch into develop", "feat(): resolve conflict", "feat(): fix conflicts"),
+            ("ci: restore rancher-qa tag", "ci(build): fix docker build bo"),
+            ("fix(): fix integration test", "feat(PTFM-418): fix unit tests", "feat(): add tests"),
+            ("feat(PTFM-418): bo sonar enhancement", "feat(): sonar Enhancement", "fix: fix sonar issues"),
+            ("chore():  patch 4.1.9", "chore(): test QA release 4.1.5")]
+        self.assertEqual(len(pats), 3 + len(left_out))
+        for pat, subjects in zip(pats[3:], left_out):
+            for s in subjects:
+                self.assertEqual(ex(s), pat, s)
+        for s in ("fix: bankerise about controller keycloak version", "fix(): fix about controller from patch 4.2.2",
+                  "chore: update Java version to 21", "chore: update Java version to 21 and increment version to 4.3.6-SNAPSHOT",
+                  "fix(): version 4.1.2 and fix gate-way", "fix(chakra-react-select): upgrade version to 5.0.2",
+                  "feat(): rebase with develop + correct unit test", "feat(): resolve conflict + fix unit test",
+                  "feat(): resolve conflict and merge with develop branch PTFM-1725", "feat(): merge groups",
+                  "feat(PTFM-2609): update ci configuration", "feat(): fix integration test PTFM-2370",
+                  "chore: fix bo sonar conflicting with BE", "feat(): enhancement", "Feature/fix patch 4.2.3"):
+            self.assertIsNone(ex(s), s)
+
+    def test_no_patterns_exclude_nothing(self):
+        self.assertIsNone(excluder({})("chore: release 1.0.0"))
+
+
+class GroupingTest(unittest.TestCase):
+    def setUp(self):
+        self.c = Changes(TICKET, 3, 120)
+
+    def add(self, sha, subject, day=0, version="1.0.0"):
+        return self.c.add(version, sha, "2026-01-01", day * DAY, subject, "fix", subject)[0]
+
+    def test_ticket_or_message(self):
+        a = self.add("a", "fix: PTX-1 login page")
+        self.assertIs(a, self.add("b", "another text PTX-1", 900))
+        x = self.add("x", "fix: keep the session alive")
+        self.assertIs(x, self.add("y", "keep the session alive", 100))
+        self.assertIsNot(x, self.add("z", "keep the session alive", 400))
+
+    def test_short_message_needs_the_same_author_time(self):
+        a = self.add("a", "backoffice", 1)
+        self.assertIsNot(a, self.add("b", "backoffice", 2))
+        self.assertIs(a, self.add("c", "backoffice", 1, "1.1.0"))
+        self.assertEqual(a["also"], ["1.1.0"])
+
+    def test_every_change_is_kept(self):
+        for i in range(3):
+            self.add(f"s{i}", "fix the sonar issues", i * 300)
+        self.add("e", "")
+        self.add("f", "")
+        self.assertEqual(len(self.c.entries), 5)
+        self.assertEqual(self.c.entries[-1]["title"], "(no commit message)")
+
+    def test_message_never_joins_two_tickets_but_adds_a_missing_one(self):
+        a = self.add("a", "PTX-1 fix the login page")
+        self.assertIsNot(a, self.add("b", "PTX-2 fix the login page"))
+        x = self.add("x", "speed up the search index")
+        self.assertIs(x, self.add("y", "PTX-3 speed up the search index"))
+        self.assertEqual(x["tickets"], ["PTX-3"])
+
+    def test_every_distinct_subject_is_kept(self):
+        a = self.add("a", "fix: PTX-1 login page")
+        self.add("b", "another text PTX-1")
+        self.add("c", "another text PTX-1")
+        self.assertEqual(a["subjects"], ["fix: PTX-1 login page", "another text PTX-1"])
+
+    def test_same_commit_in_two_ranges(self):
+        a = self.add("a", "wip")
+        self.assertIs(a, self.add("a", "wip", 0, "1.1.0"))
+        self.assertEqual((a["commits"], a["also"]), (["a"], ["1.1.0"]))
+
+
+class PipelineTest(unittest.TestCase):
+    """extract + build + render on a small repository: 1.0 (support branch) and develop (1.1)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        repo = os.path.join(cls.dir, "repo")
+        os.mkdir(repo)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                   GIT_AUTHOR_NAME="Ann Lee", GIT_AUTHOR_EMAIL="a@x.io", GIT_COMMITTER_NAME="Ann Lee", GIT_COMMITTER_EMAIL="a@x.io")
+        clock = [1767225600]
+
+        def git(*a):
+            clock[0] += 60
+            e = dict(env, GIT_COMMITTER_DATE=f"{clock[0]} +0000")
+            if a[0] != "cherry-pick":  # a cherry-pick keeps the author date
+                e["GIT_AUTHOR_DATE"] = e["GIT_COMMITTER_DATE"]
+            return subprocess.run(["git", "-C", repo, *a], env=e, check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(subject):
+            with open(os.path.join(repo, f"f{clock[0]}"), "w") as f:
+                f.write(subject)
+            git("add", "-A")
+            git("commit", "-q", "-m", subject)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q", "-b", "develop")
+        commit("start")
+        git("tag", "0.9")
+        commit("feat: PTX-1 inherited feature")
+        git("branch", "support/1.0.x")
+        port, short = commit("feat: redirect failed logins to their front"), commit("typo")
+        for s in ("fix: PTX-2 original wording", "fix: PTX-1 follow-up on develop", "chore: tidy the build",
+                  "chore(release): publish new version"):
+            commit(s)
+        git("checkout", "-q", "support/1.0.x")
+        git("cherry-pick", port)
+        git("cherry-pick", short)
+        commit("fix: PTX-2 ported with other words")
+        git("tag", "1.0.1")
+        git("checkout", "-q", "-b", "hotfix")
+        commit("fix: merged forward later")
+        git("checkout", "-q", "support/1.0.x")
+        git("merge", "-q", "--ff-only", "hotfix")
+        # merged forward through its own branch, from the fork point, so develop does not inherit the ported commits
+        git("checkout", "-q", "-b", "forward", "0.9")
+        fwd = commit("fix: shared by a merge on both lines")
+        for b in ("support/1.0.x", "develop"):
+            git("checkout", "-q", b)
+            git("merge", "-q", "--no-ff", "-m", "Merge forward", fwd)
+        commit("feat: develop only")
+
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg.update(repo=repo, title="T")
+        cfg["paths"]["template"] = os.path.join(ROOT, "template", "changelog.html")
+        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", firstFrom="0.9", closedLines={},
+                               supportBranches=[dict(line="1.0", branch="support/1.0.x")],
+                               develop={"version": DEV, "line": "1.1.x", "from": "1.0.1", "ref": "develop"})
+        cfg_file = os.path.join(cls.dir, "config.json")
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        trace = os.path.join(cls.dir, "trace.log")
+        run_env = dict(env, CHANGELOG_CONFIG=cfg_file, GIT_TRACE=trace, PYTHONIOENCODING="utf-8")
+        cls.logs = ""
+        os.makedirs(os.path.join(cls.dir, "out"), exist_ok=True)
+        with open(os.path.join(cls.dir, "out", "ai-data-cache.json"), "w", encoding="utf-8") as f:
+            json.dump({"PTX-2": dict(title="Fix Login: reworded by the model", desc="Text from the model.",
+                                     tags=list(CONFIG["llm"]["changeTags"])[:1])}, f)
+        for step in ("extract", "build", "render"):
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], env=run_env,
+                               capture_output=True, text=True, encoding="utf-8")
+            if r.returncode:
+                raise AssertionError(f"{step}: {r.stdout}{r.stderr}")
+            cls.logs += r.stdout
+        with open(trace, encoding="utf-8") as f:
+            cls.trace = f.read()
+        with open(os.path.join(cls.dir, "out", "changelog.json"), encoding="utf-8") as f:
+            cls.doc = json.load(f)
+        with open(os.path.join(cls.dir, "out", "changelog.html"), encoding="utf-8") as f:
+            cls.html = f.read()
+
+    def entry(self, text):
+        return next(e for e in self.doc["entries"] if text in e["ti"])
+
+    def test_no_patch_or_diff_command(self):
+        self.assertIn("rev-list", self.trace)
+        self.assertNotRegex(self.trace, r"patch-id|git (diff|format-patch|cherry)\b|git log .*( -p\b|--patch|--stat|--numstat)")
+
+    def test_only_matching_commits_are_left_out(self):
+        titles = [e["ti"] for e in self.doc["entries"]]
+        self.assertIn("tidy the build", titles)
+        self.assertNotIn("publish new version", titles)
+        self.assertIn("    chore(release): publish new version", self.logs)
+
+    def test_backports(self):
+        for e in (self.entry("redirect failed logins"), self.entry("typo"),
+                  next(e for e in self.doc["entries"] if e["k"] == ["PTX-2"])):
+            self.assertEqual(e.get("bp"), {"1.0.1": [DEV]}, e["ti"])
+
+    def test_inherited_and_merged_commits_are_not_backports(self):
+        # PTX-1: the 1.0.1 commit is in develop's history; develop's follow-up is new work, not the source of a port
+        ptx1 = next(e for e in self.doc["entries"] if e["k"] == ["PTX-1"])
+        self.assertEqual((len(ptx1["c"]), ptx1.get("bp")), (2, None))
+        for text in ("shared by a merge", "merged forward later", "develop only"):
+            self.assertNotIn("bp", self.entry(text), text)
+
+    def run_page(self, js, html=None):
+        script = re.search(r"<script>([\s\S]*?)</script>", html or self.html).group(1)
+        f = os.path.join(self.dir, "whole.js")
+        with open(f, "w", encoding="utf-8") as out:
+            out.write(PAGE_JS + script + js)
+        r = subprocess.run(["node", f], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_ai_labels_toggle(self):
+        """Off: original titles, no AI tag, hover text or search hit; on again: the same page as before."""
+        a, b, c = self.run_page(r"""
+const snap=()=>{const h=get("cols").innerHTML;let tips="";
+ for(const m of h.matchAll(/data-ix="(\d+)"/g)){over({target:{closest:()=>({dataset:{ix:m[1]},getBoundingClientRect:()=>({left:0,right:0,top:0})})}});tips+=tip.innerHTML}
+ search("reworded by the model");const found=!get("cols").innerHTML.includes("No release matches");search("");
+ return {h,tips,found,hidden:get("ai").hidden,pressed:get("ai").attrs["aria-pressed"]||"true"}};
+const a=snap();get("ai").onclick();const b=snap();get("ai").onclick();
+console.log(JSON.stringify([a,b,snap()]));""")
+        self.assertFalse(a["hidden"])
+        self.assertIn("reworded by the model", a["h"])
+        self.assertIn('class="tg"', a["h"])
+        self.assertIn("Text from the model.", a["tips"])
+        self.assertTrue(a["found"])
+        for text in ("reworded by the model", "Text from the model.", 'class="tg"', 'class="aib"'):
+            self.assertNotIn(text, b["h"] + b["tips"])
+        self.assertRegex(b["h"], "(?i)original wording|ported with other words")
+        self.assertFalse(b["found"])
+        self.assertEqual([x["pressed"] for x in (a, b, c)], ["true", "false", "true"])
+        self.assertEqual((a["h"], a["tips"]), (c["h"], c["tips"]))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_ai_button_hidden_without_ai_text(self):
+        data = json.loads(re.search(r"const D=(.*);\n", self.html).group(1))
+        data["ai"] = {}
+        for r in data["releases"]:
+            for t in r["tickets"]:
+                t["ti"] = t.pop("ti0", t["ti"])
+        html = re.sub(r"const D=.*;\n", lambda m: "const D=" + json.dumps(data) + ";\n", self.html, count=1)
+        self.assertTrue(self.run_page('console.log(JSON.stringify(get("ai").hidden));', html))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_version_click_goes_to_its_top(self):
+        """The card when its topmost change is close below it, else that change; a version hidden by the search is shown first."""
+        r = self.run_page(r"""
+const near=go("1.0.1");gap=2000;const far=go("1.0.1"),dev=go("DEV"),h=get("cols").innerHTML;
+const rows=[...h.matchAll(/<div data-ix="\d+"( id="t-1\.0\.1")?[^>]*grid-column:(\d+);grid-row:(\d+)/g)].map(m=>[!!m[1],+m[2],+m[3]]);
+search("tidy the build");const gone=document.getElementById("c-1.0.1")===null,hidden=go("1.0.1");
+console.log(JSON.stringify({near,far,dev,rows,gone,hidden,q:get("q").value,h,unknown:go("9.9.9")}));""".replace("DEV", DEV))
+        self.assertEqual(r["near"], ["c-1.0.1", "start", "108px"])  # page header 50 + column header 50 + 8
+        self.assertEqual(r["far"], ["t-1.0.1", "start", "108px"])
+        self.assertEqual(r["dev"][0], "t-" + DEV)
+        self.assertEqual((r["gone"], r["hidden"][0], r["q"], r["unknown"]), (True, "t-1.0.1", "", None))
+        (_, col, row), = [x for x in r["rows"] if x[0]]
+        head = int(re.search(r'id="c-1\.0\.1" style="grid-column:\d+;grid-row:(\d+)', r["h"]).group(1))
+        self.assertEqual(row, min(y for _, x, y in r["rows"] if x == col and y > head))
+        self.assertIn('<button class="go ver" data-go="1.0.1"', r["h"])
+        self.assertIn('<button class="go gt" data-go="1.0.1"', r["h"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_typing_renders_once(self):
+        """The page is drawn once, after the typing stops; a version click meanwhile cancels the pending search."""
+        r = self.run_page(r"""
+timers=[];const all=get("cols").innerHTML;
+for(const q of ["z","zz","zzzz"])search(q);
+const before=get("cols").innerHTML===all,n=pending();flush();const none=get("cols").innerHTML.includes("No release matches");
+search("");flush();const back=get("cols").innerHTML===all;
+search("zzzz");go("1.0.1");
+console.log(JSON.stringify({before,n,none,back,after:pending(),q:get("q").value}));""")
+        self.assertEqual(r, {"before": True, "n": 1, "none": True, "back": True, "after": 0, "q": ""})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_hover_card_is_built_once(self):
+        """One card per change after a pause: not again inside it, not while scrolling, not for a change replaced by a render."""
+        r = self.run_page(r"""
+timers=[];let builds=0;
+const item=()=>{const it={dataset:{ix:"0"},isConnected:true,contains:n=>n===it,getBoundingClientRect:()=>{builds++;return {left:0,right:0,top:0}}};return it};
+const enter=it=>over({target:{closest:()=>it}}),leave=(it,to)=>out({target:{closest:()=>it},relatedTarget:to});
+const res={},a=item(),b=item(),c=item();
+enter(a);res.wait=builds;flush();res.open=[builds,tip.hidden];
+leave(a,a);enter(a);res.inside=[builds,pending()];
+leave(a,null);enter(a);flush();res.back=[builds,tip.hidden];
+leave(a,null);flush();res.closed=tip.hidden;
+tip.matches=()=>false;enter(b);winOn.scroll.forEach(f=>f());flush();res.scrolled=[builds,tip.hidden];
+enter(b);flush();res.stopped=[builds,tip.hidden];
+enter(c);c.isConnected=false;flush();res.replaced=builds;
+console.log(JSON.stringify(res));""")
+        self.assertEqual(r, {"wait": 0, "open": [1, False], "inside": [1, 0], "back": [1, False], "closed": True,
+                             "scrolled": [1, True], "stopped": [2, False], "replaced": 2})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_resize_runs_once_per_frame(self):
+        n = self.run_page('timers=[];for(let i=0;i<5;i++)winOn.resize.forEach(f=>f());const n=pending();flush();'
+                          'winOn.resize.forEach(f=>f());console.log(JSON.stringify([n,pending()]));')
+        self.assertEqual(n, [1, 1])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_newest_change_is_on_top(self):
+        """A change older than its version's range goes below the newer ones, shared changes stay on one row, real dates show."""
+        def rel(v, line, date, frm):
+            return dict(v=v, line=line, date=date, frm=frm, to=v, un=False, hf=False, snap=None, fk=None, n={}, tickets=[])
+
+        def change(title, date, v="1.0.1", also=()):
+            return dict(v=v, t="fix", k=[], ti=title, c=[title[:10]], d=date, a=list(also), au=[], s=[title])
+
+        data = dict(meta={}, review=dict(versionMismatch=[]), sources=[], ai={},
+                    releases=[rel("1.0.0", "1.0.x", "2026-01-10", "0.9"), rel("1.0.1", "1.0.x", "2026-02-10", "1.0.0"),
+                              rel("1.1.0", "1.1.x", "2026-01-12", "1.0.0"), rel("1.1.1", "1.1.x", "2026-02-10", "1.1.0")],
+                    entries=[change("ancient", "2026-01-05"), change("sharedold", "2026-01-04", also=["1.1.1"]),
+                             change("boundary", "2026-01-10"), change("earliest", "2026-01-11"), change("middle", "2026-01-20"),
+                             change("sharednew", "2026-02-01", also=["1.1.1"]), change("newest", "2026-02-10"),
+                             change("other", "2026-01-15", "1.1.1")])
+        html = re.sub(r"const D=.*;\n", lambda m: "const D=" + json.dumps(data) + ";\n", self.html, count=1)
+        items = self.run_page(r"""
+const h=get("cols").innerHTML;
+console.log(JSON.stringify(h.split("<div data-ix=").slice(1).map(x=>({col:+x.match(/grid-column:(\d+)/)[1],row:+x.match(/grid-row:(\d+)/)[1],
+  date:x.match(/class="idate">([^<]*)/)[1],ti:x.match(/class="tx">([^<]*)/)[1].toLowerCase(),top:(x.match(/ id="t-([^"]+)"/)||[])[1]}))));""", html)
+        cols = {}
+        for x in sorted(items, key=lambda x: x["row"]):
+            cols.setdefault(x["col"], []).append(x)
+        new, old = cols[2], cols[3]  # 1.1.x, then 1.0.x
+        self.assertEqual([x["ti"] for x in new], ["sharednew", "other", "sharedold"])
+        names = [x["ti"] for x in old]
+        self.assertEqual(sorted(names), sorted(["newest", "sharednew", "middle", "sharedold", "earliest", "boundary", "ancient"]))
+        # sharedold takes the lowest row that is in the range of both versions (2026-01-13)
+        self.assertEqual(names, ["newest", "sharednew", "middle", "sharedold", "earliest", "boundary", "ancient"])
+        self.assertEqual([x["ti"] for x in items if x.get("top") == "1.0.1"], ["newest"])
+        self.assertEqual({x["date"] for x in items if x["ti"] == "sharedold"}, {"2026-01-04"})
+        for t in ("sharednew", "sharedold"):
+            self.assertEqual(len({x["row"] for x in items if x["ti"] == t}), 1, t)
+        self.assertEqual(len({(x["col"], x["row"]) for x in items}), len(items))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_search_finds_every_commit(self):
+        """hit(x,q) finds each commit by its full subject and its hash, also under a ticket."""
+        data = re.search(r"const D=.*\n", self.html).group(0)
+        body = re.search(r"// topics \(config[\s\S]*?(?=\nfunction txt\(x\))", self.html).group(0)
+        search = re.search(r"// every commit can be found[\s\S]*?\nconst hit=.*", self.html).group(0)
+        js = data + "const esc=s=>String(s),tagsOf=()=>[];const byV={};D.entries.forEach(e=>(byV[e.v]=byV[e.v]||[]).push(e));\n" + body + "\n" + search + """
+const items=D.releases.flatMap(r=>changes(r));
+console.log(JSON.stringify(D.entries.flatMap(e=>[...e.s,...e.c]).filter(q=>!items.some(x=>hit(x,q.toLowerCase())))));"""
+        f = os.path.join(self.dir, "search.js")
+        with open(f, "w", encoding="utf-8") as out:
+            out.write(js)
+        r = subprocess.run(["node", f], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [])
+        self.assertIn("fix: PTX-1 follow-up on develop", [s for e in self.doc["entries"] for s in e["s"]])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_page_lists_every_change_and_marks_backports(self):
+        """changes(r) of the rendered page: ticketless changes of any type show beside tickets, backports are marked per version."""
+        data = re.search(r"const D=.*\n", self.html).group(0)
+        body = re.search(r"// topics \(config[\s\S]*?(?=\nfunction txt\(x\))", self.html).group(0)
+        js = data + """
+const esc=s=>String(s);const byV={};D.entries.forEach(e=>(byV[e.v]=byV[e.v]||[]).push(e));
+""" + body + """
+console.log(JSON.stringify(Object.fromEntries(D.releases.map(r=>[r.v,
+  changes(r).map(x=>({ti:x.ti,ids:x.ids.map(t=>t.id),marked:bpTag(x).includes("backport")}))]))));"""
+        f = os.path.join(self.dir, "page.js")
+        with open(f, "w", encoding="utf-8") as out:
+            out.write(js)
+        r = subprocess.run(["node", f], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        page = json.loads(r.stdout)
+        for v, marked in (("1.0.1", True), (DEV, False)):
+            for match in (lambda x: "redirect failed logins" in x["ti"], lambda x: x["ti"] == "typo", lambda x: x["ids"] == ["PTX-2"]):
+                hits = [x for x in page[v] if match(x)]
+                self.assertEqual([x["marked"] for x in hits], [marked], (v, page[v]))
+            self.assertTrue([x for x in page[v] if x["ids"]], "each release also has tickets")
+        self.assertIn("tidy the build", [x["ti"] for x in page[DEV]])  # ticketless chore
+        shown = {x["ti"] for xs in page.values() for x in xs}
+        for e in self.doc["entries"]:
+            if not e["k"]:
+                self.assertIn(e["ti"], shown)
+
+
+if __name__ == "__main__":
+    unittest.main()

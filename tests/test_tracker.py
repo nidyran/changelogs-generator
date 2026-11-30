@@ -97,6 +97,20 @@ class TrackerTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "check the token"):
             tracker.Tracker(self.cfg).get("ABC-1")
 
+    def test_refused_for_a_read_prefix_stops(self):
+        self.serve(http_error(401))
+        t = tracker.Tracker(self.cfg); t.cache["ABC-2"] = {"name": "n", "desc": "", "at": "x"}
+        with self.assertRaisesRegex(SystemExit, "check the token"):
+            t.get("ABC-1")
+
+    def test_refused_for_an_unread_prefix_cached_as_not_found(self):
+        self.serve(http_error(401))
+        t = tracker.Tracker(self.cfg); t.cache["ABC-2"] = {"name": "n", "desc": "", "at": "x"}
+        self.assertIsNone(t.get("TYPO-1"))
+        self.assertEqual({k: v for k, v in self.cache_file()["TYPO-1"].items() if k != "at"}, {"notFound": True, "refused": True})
+        self.assertIsNone(t.get("TYPO-1"))  # not asked again
+        self.assertEqual(len(self.urls), 1)
+
     def test_unset_token_stops(self):
         os.environ.pop("TRK_TEST_TOKEN")
         with self.assertRaisesRegex(SystemExit, r"\$\{TRK_TEST_TOKEN\}, which is not set"):

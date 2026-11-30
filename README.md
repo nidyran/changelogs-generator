@@ -18,7 +18,7 @@ python changelog.py [--config FILE] build     # git section -> meta, releases, e
 python changelog.py [--config FILE] tracker   # tracker ticket names and descriptions -> out/tracker-data-cache.json (tracker.api)
 python changelog.py [--config FILE] enrich    # LLM descriptions, titles and tags -> out/ai-data-cache.json (inputs cached in "inputs")
 python changelog.py [--config FILE] render    # out/changelog.json + out/ai-data-cache.json -> out/changelog.html
-python changelog.py [--config FILE] all       # every step: extract + build + enrich + render (args go to enrich)
+python changelog.py [--config FILE] all       # every step: extract + build + tracker + enrich + render (args go to enrich)
 python changelog.py [--config FILE] all --no-enrich   # extract + build + render, no LLM
 ```
 
@@ -41,7 +41,7 @@ OpenAI-compatible LLM endpoint. Tracker access is not needed.
    - `topics`: topic name -> regex (case-insensitive, first match wins) grouping the changes of each release; the rest is "Other"
    - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts
    - `versions.supportBranches`, `versions.develop`, `versions.closedLines`: maintained lines and the unreleased develop version
-   - `dedup.ticketRegex` matching the repository's ticket IDs (noise regex and commit types follow conventional commits)
+   - `dedup.ticketRegex` matching the repository's ticket IDs, and `dedup.excludePatterns`: the only commits left out (commit types follow conventional commits)
    - `llm.*`: endpoint, model, API-key env variable, `workers`, the prompts (name your product in them) and `changeTags`
 3. `python changelog.py --config <cfg> extract`: tags, support branches and develop -> the `git` section of `paths.data`.
 4. `python changelog.py --config <cfg> build`: -> the `meta`, `releases`, `entries`, `review` sections. `paths.trackerNotes` (release-note
@@ -56,8 +56,8 @@ OpenAI-compatible LLM endpoint. Tracker access is not needed.
    (e.g. `1.0.0 → 1.2.0`) is taken from the releases, so the template needs no edit for a new version.
 7. Open `out/changelog.html`.
 
-`all` runs every step (extract, build, enrich, render) in one command and stops at the first failure; arguments after it go
-to `enrich` (e.g. `all --workers 30`). `all --no-enrich` skips the LLM step. Later updates: `all` again (enrich only asks the
+`all` runs every step (extract, build, tracker, enrich, render) in one command and stops at the first failure; arguments after it go
+to `enrich` (e.g. `all --workers 30`). `all --no-enrich` skips the tracker and LLM steps. Later updates: `all` again (enrich only asks the
 LLM about new tickets).
 
 ## Config (`config.json`)
@@ -72,7 +72,7 @@ LLM about new tickets).
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
-| `dedup.*` | release-noise regex, ticket regex, commit type map, subject-match limits |
+| `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), ticket regex, commit type map, subject-match limits |
 | `authors.aliases` | display name for a git author name or email, e.g. `"=": "Bilel Gharbi"`; build warns about names that are not a full name (`authors.validNameRegex`) |
 | `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional; `paths.aiCache`, the AI results, defaults to `out/ai-data-cache.json`; `paths.trackerCache`, the tracker ticket data, defaults to `out/tracker-data-cache.json`) |
 | `tracker.api` | optional: read each ticket's name and description from the tracker's REST API for the LLM: `url` (`{id}`), `headers` (`${VAR}` from the environment, e.g. the token), `name` and `desc` (dotted JSON paths), `workers` (4) |
@@ -87,12 +87,12 @@ Test, Build); the prompt is `llm.titleSystemPrompt` (`{keywords}` is replaced by
 pattern or is over `llm.titleMaxChars` (110) is asked for once more, and the better answer is kept (on pattern, then within
 the limit, then shorter). `render` lists the titles still over the limit or off the pattern, with the command that redoes
 only those (`enrich --force-titles <IDs>`). With `llm.replaceTitles` set to `true` the page shows the
-AI title and the hover card the original.
+AI title and the hover card the original. The page's `AI labels` button shows or hides all AI text (titles, descriptions, tags).
 
 `enrich` also tags each change with the components it touches: 1 to `llm.maxTags` (3) names from `llm.changeTags`
 (`{name: hint for the LLM}`; the example lists backend, api, frontend, database, infrastructure), guessed from the short title, the commit messages and the merge request titles (prompt: `llm.tagsSystemPrompt`).
-A reply naming none of them is asked for once more. The ticketless changes listed for releases without tickets are tagged
-too, under `ai["commit:<sha>"]`. The page shows the tags next to each change and the search matches them; `render` drops
+A reply naming none of them is asked for once more. In releases without tickets, ticketless changes (feature, fix,
+improvement, breaking) are tagged too, under `ai["commit:<sha>"]`. The page shows the tags next to each change and the search matches them; `render` drops
 tags no longer in the config and logs how many changes are tagged. `--force-tags` redoes them, `--no-tags` skips them.
 
 Every LLM call is retried up to `llm.retries` (3) times on any failure: HTTP error, network error or timeout, a malformed

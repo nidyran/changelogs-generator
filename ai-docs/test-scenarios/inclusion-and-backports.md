@@ -1,0 +1,31 @@
+# Which commits are listed, how they are grouped, and the backport badge
+
+Every non-merge commit is listed, with or without a ticket, unless its subject matches one of `dedup.excludePatterns`.
+Only commit metadata and ancestry are used; no patch or diff is read. Logic: `src/changes.py`, used by `src/extract.py` and
+`src/build.py`; page: `changes(r)` and `bpTag` in `template/changelog.html`. Unit tests: `tests/test_changes.py`
+(`PipelineTest` runs extract, build and render on a small repository).
+
+| ID | Preconditions | Steps | Expected Result |
+|---|---|---|---|
+| INC-01 | A ticketless commit of any type (e.g. `chore: tidy the build`) in a release that has tickets | `extract`, `build`, `render` | Listed in that release |
+| INC-02 | A commit with a one-word message (e.g. `typo`) | Same | Listed |
+| INC-03 | A commit with an empty message | `extract` | Kept, titled `(no commit message)` |
+| INC-04 | `versions.develop.ref` is `origin/develop`; the local `develop` is behind it | `extract` | The commits only on `origin/develop` are listed (run `git fetch` first) |
+| INC-05 | Any listed commit, also one grouped under a ticket with another title | Search its full subject (with the `feat(...):` prefix), short hash or 40-character hash | Its change is found |
+| EXC-01 | `chore(): release 4.3.0`, `chore: set version to 4.3.4-SNAPSHOT`, `Merge branch 'a' into 'develop'` | `extract` | Left out; the log lists each pattern with its commit count and subjects |
+| EXC-02 | `feat(): merge groups`, `fix: wip fixing docker build`, `docs: prepare release notes` | `extract` | Listed |
+| EXC-04 | `chore: start 4.3.8-SNAPSHOT`, `chore(): rebase from develop`, `feat(): resolve conflict`, `ci: fix pages`, `fix(): fix integration test`, `feat(PTFM-418): sonar enhancement`, `chore(): patch 4.2.2` | `extract` | Left out |
+| EXC-05 | `chore: update Java version to 21`, `feat(): resolve conflict + fix unit test`, `feat(): fix integration test PTFM-2370`, `fix(): fix about controller from patch 4.2.2` | `extract` | Listed |
+| EXC-06 | A ticket with a `sonar enhancement` commit and other commits | `extract`, `build` | The ticket stays, without that commit; excluded commits are not in the release's lineage counts either |
+| EXC-03 | `excludePatterns` empty or missing | `extract` | No non-merge commit is left out |
+| GRP-01 | Two commits with the same ticket and different messages | `extract` | One change |
+| GRP-02 | Two ticketless commits with the same message of 3+ words, 100 days apart, then one 400 days after the first | `extract` | The first two are one change, the third is another |
+| GRP-03 | Two commits with the same one-word message | `extract` | One change only when the author time is identical |
+| GRP-04 | Same message, different tickets | `extract` | Two changes |
+| GRP-05 | A ticketless commit, then the same message with a ticket | `extract` | One change, with that ticket |
+| BP-01 | A develop commit cherry-picked to a support branch (ticketless, long or one-word message) | `extract`, `build`, `render` | `bp` is `{"<support version>": ["<develop version>"]}`; the badge shows on the support version only and its tooltip names the develop version |
+| BP-02 | Separate commits with the same ticket and different messages on the two lines | Same | Marked as in BP-01 |
+| BP-03 | A commit made before the support branch was created, with a follow-up for the same ticket on develop | Same | Not marked |
+| BP-04 | One commit merged into both lines | Same | Not marked |
+| BP-05 | Type `backport` in the page search | Search | Only changes with the badge match, plus any whose own text contains the word |
+| DIFF-01 | `GIT_TRACE` set to a file | `extract`, `build`, `render` | The trace has no `patch-id`, `git diff`, `format-patch`, `git cherry`, or `git log` with a patch or stat option |

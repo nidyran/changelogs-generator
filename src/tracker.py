@@ -9,7 +9,10 @@ Config, tracker.api (no tracker.api: no tracker data, nothing is fetched):
   desc     dotted path of the ticket description (e.g. "text_content", "fields.description")
   workers  parallel requests of the `tracker` step (default 4: trackers limit the request rate)
 IDs starting with tracker.exemptPrefixes, and ticketless changes ("commit:<sha>"), are never fetched.
-A ticket the tracker does not know (HTTP 404) is cached as {"notFound": true} and not asked again.
+A ticket the tracker does not know (HTTP 404) is cached as {"notFound": true} and not asked again. So is a ticket the
+tracker refuses (HTTP 401/403) when its prefix was never read but another prefix was: some trackers refuse an
+unknown ID prefix (a typo like TFM-1 for PTFM-1) with 401 instead of 404. A refusal for a prefix already read,
+or before any ticket was read, is a wrong token: the run stops.
 
 Usage (step `tracker`: loads every changelog ticket not cached yet; enrich also fetches the ones it needs):
   python src/tracker.py [IDs...] [--refresh]
@@ -41,6 +44,10 @@ def field(obj, dotted):
     return obj if isinstance(obj, str) else ""
 
 
+class Refused(Exception):
+    """HTTP 401/403 from tracker.api: a wrong token, or an unknown ID prefix on some trackers."""
+
+
 class Tracker:
     def __init__(self, cfg, refresh=False):
         trk = cfg.get("tracker") or {}
@@ -62,7 +69,15 @@ class Tracker:
         with self.lock:
             rec = None if self.refresh else self.cache.get(tid)
         if rec is None:
-            rec = self.fetch(tid)
+            try:
+                rec = self.fetch(tid)
+            except Refused as e:
+                with self.lock:
+                    read = {k.split("-")[0] for k, v in self.cache.items() if not v.get("notFound")}
+                if not read or tid.split("-")[0] in read:
+                    raise SystemExit(f"tracker.api refused the request ({e}): check the token in tracker.api.headers")
+                print(f"{tid}: refused ({e}); prefix never read, cached as not found", flush=True)
+                rec = dict(notFound=True, refused=True, at=datetime.datetime.now().isoformat(timespec="seconds"))
             with self.lock:
                 self.cache[tid] = rec
                 save(self.path, self.cache)  # after each ticket, so a stopped run keeps what it fetched
@@ -85,7 +100,7 @@ class Tracker:
                     return dict(notFound=True, at=at())
                 err = f"HTTP {e.code} {e.read().decode(errors='replace')[:200]}"
                 if e.code in (401, 403):
-                    raise SystemExit(f"tracker.api refused the request ({err}): check the token in tracker.api.headers")
+                    raise Refused(err)
                 if e.code == 429 and limited < 30:  # rate limited: wait as told (Retry-After seconds, or X-RateLimit-Reset epoch)
                     limited += 1
                     reset = e.headers.get("Retry-After") or str(max(0, int(e.headers.get("X-RateLimit-Reset") or 0) - int(time.time())))

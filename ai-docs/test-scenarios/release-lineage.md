@@ -8,7 +8,7 @@ page text: `lineage(r)` in `template/changelog.html`. Unit test: `tests/test_lin
 `fk` fields: `sha`/`date` of the fork point (`git merge-base frm to`), `base` = last release tag before it (`git describe`,
 pre-release tags such as `-BETA1` excluded) and `after` = commits since that tag, `ahead` = commits only in `to`,
 `behind` = commits of `frm` not in `to`, `missing` = releases of `frm`'s line after `base` and up to `frm` that have commits
-not in `to`, as `first – last` spans per line. Release and version commits (`dedup.noiseRegex`) are not counted.
+not in `to`, as `first – last` spans per line. Commits matching `dedup.excludePatterns` are not counted.
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|

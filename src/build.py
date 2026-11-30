@@ -6,6 +6,7 @@ import functools, os, re, subprocess, sys
 from collections import Counter, defaultdict, OrderedDict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import config, path, load, log, load_doc, update_doc, lineage
+from changes import excluder
 
 CFG = config()
 g = load_doc(CFG)["git"]
@@ -61,6 +62,8 @@ used, mism, entries = set(), [], []
 for e in g["entries"]:
     au = list(OrderedDict.fromkeys(DISP[k] for k in (e.get("authors") or ([e["author"]] if e.get("author") else []))))
     x = dict(v=e["version"], t=e["type"], k=e["tickets"], ti=e["title"], c=[h[:10] for h in e["commits"]], d=e["date"], a=e["also"], au=au)
+    x["s"] = e["subjects"]  # every distinct commit subject: the page search matches them
+    if e.get("backports"): x["bp"] = e["backports"]  # {version: [versions of newer lines it was ported from]}
     for tk in e["tickets"]:
         if tk in ck:
             cu = ck[tk]; used.add(tk)
@@ -75,15 +78,15 @@ only_cu = [dict(ticket=t["id"], title=t["title"], versions=t["versions"], url=t[
 
 tagged = {r["version"] for r in g["ranges"]}
 def home(v):  # tracker version without a git tag -> its line's unreleased entry
-    return v if v in tagged else ".".join(v.split(".")[:2]) + ".x (unreleased)"
+    return v if v in tagged else ".".join(v.lstrip("v").split(".")[:2]) + ".x (unreleased)"
 def vk(s):
-    return [int(p) for p in s.split(" ")[0].replace("x", "999").split(".")]
+    return [int(p) for p in s.split(" ")[0].replace("x", "999").lstrip("v").split(".")]
 
 def snapshot(r):
     pom = subprocess.run(["git", "-C", CFG["repo"], "show", r["to"] + ":pom.xml"], capture_output=True, text=True, encoding="utf-8").stdout
     m = re.search(r"<version>(\d+\.\d+\.\d+)-SNAPSHOT</version>", pom)
     if m and m.group(1).startswith(r["line"][:-2] + "."): return m.group(1) + "-SNAPSHOT"
-    b = [int(x) for x in r["frm"].split(".")[:3]]
+    b = [int(x) for x in r["frm"].lstrip("v").split(".")[:3]]
     return f"{b[0]}.{b[1]}.{b[2]+1}-SNAPSHOT"
 
 @functools.lru_cache(maxsize=None)
@@ -92,9 +95,7 @@ def git(*a):
 
 VC = CFG["versions"]
 is_release = lambda t: re.fullmatch(VC["tagRegex"], t) is not None
-NOISE = re.compile(CFG["dedup"]["noiseRegex"], re.I)
-# same rule as extract.py: the subject, or the subject without its conventional-commit prefix, is a release/version commit
-noise = lambda s: bool(NOISE.search(s.strip()) or NOISE.search(re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", s).strip()))
+excluded = excluder(CFG["dedup"])  # same rule as extract.py
 
 rel = []
 log("lineage: fork point of each release with the head before it")
@@ -114,7 +115,7 @@ for r in g["ranges"]:
     for x in cu.values():
         x["u"] = x["u"] or URL(x["id"])
     rel.append(dict(snap=snapshot(r) if r["unreleased"] else None, v=r["version"], line=r["line"], date=r["date"], un=r["unreleased"],
-                    hf=r["hotfix"], frm=r["frm"], to=r["to"], fk=lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], noise),
+                    hf=r["hotfix"], frm=r["frm"], to=r["to"], fk=lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], excluded),
                     n=dict(cnt), tickets=list(cu.values())))
     fk = rel[-1]["fk"] or {}
     log(f"  {r['version']:<22} {len(es):>4} changes, {len(cu):>4} tickets" + (f"  snapshot {rel[-1]['snap']}" if r["unreleased"] else "")
@@ -127,7 +128,7 @@ dups = {k: v for k, v in own.items() if v > 1}
 
 data = dict(meta=dict(title=CFG.get("title") or "Changelog", gitlabUrl=CFG["gitlabUrl"], tracker=TRK.get("name") or "",
                       firstFrom=VC.get("firstFrom") or "", topics=CFG.get("topics") or {}, closedLines=VC["closedLines"],
-                      minTitleWords=CFG["dedup"].get("ticketlessMinWords", 2)),
+                      excludePatterns=CFG["dedup"].get("excludePatterns") or []),
             releases=rel, entries=entries,
             review=dict(trackerOnly=only_cu, versionMismatch=mism, duplicateTickets=dups, invalidAuthors=invalid_authors), sources=c["sources"])
 update_doc(CFG, **data)

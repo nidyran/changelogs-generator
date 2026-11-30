@@ -24,7 +24,7 @@ class TemplateScriptTest(unittest.TestCase):
         html = open(TEMPLATE, encoding="utf-8").read()
         src = re.search(r"const plural=[\s\S]*?\nfunction lineage\(r\)\{[\s\S]*?</div>`\}", html).group(0)
         js = src + """
-const esc=s=>String(s);
+const esc=s=>String(s),vlink=v=>v;
 const fork={v:"4.4.0",frm:"4.3.12",to:"4.4.0",fk:{sha:"55d2c0721c",date:"2026-05-15",base:"4.3.3",after:356,ahead:76,behind:99,missing:["4.3.4 – 4.3.12"]}};
 const anc={v:"4.3.12",frm:"4.3.11",to:"4.3.12",fk:{sha:"4e61d0b07e",date:"2026-09-17",base:"4.3.11",after:0,ahead:42,behind:0,missing:[]}};
 console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage({v:"x"})]));"""
