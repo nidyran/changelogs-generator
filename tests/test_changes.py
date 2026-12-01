@@ -269,7 +269,7 @@ class PipelineTest(unittest.TestCase):
         with open(cfg_file, "w", encoding="utf-8") as f:
             json.dump(cfg, f)
         trace = os.path.join(cls.dir, "trace.log")
-        run_env = dict(env, CHANGELOG_CONFIG=cfg_file, GIT_TRACE=trace, PYTHONIOENCODING="utf-8")
+        run_env = dict(env, CHANGELOG_CONFIG=cfg_file, CHANGELOG_VERBOSE="1", GIT_TRACE=trace, PYTHONIOENCODING="utf-8")
         cls.logs = ""
         os.makedirs(os.path.join(cls.dir, "out"), exist_ok=True)
         with open(os.path.join(cls.dir, "out", "ai-data-cache.json"), "w", encoding="utf-8") as f:

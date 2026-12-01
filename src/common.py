@@ -12,6 +12,46 @@ def log(*parts):
     print(f"[{s // 60:02d}:{s % 60:02d}]", *parts, flush=True)
 
 
+# chatty detail (one line per excluded commit, author alias or ticket) only with --verbose / CHANGELOG_VERBOSE=1
+VERBOSE = os.environ.get("CHANGELOG_VERBOSE") == "1"
+
+
+def detail(*parts):
+    """log(), but only when verbose."""
+    if VERBOSE:
+        log(*parts)
+
+
+def eta(n, total, t0):
+    """'n/total (p%), ~Ns left' for a loop that started at monotonic time t0 and has done n of total."""
+    left = (time.monotonic() - t0) / max(n, 1) * (total - n)
+    return f"{n}/{total} ({100 * n // max(total, 1)}%)" + (f", ~{int(left)}s left" if n < total and left >= 2 else "")
+
+
+def capped(items, n=10):
+    """The first n items, then how many more were left out (all of them when verbose)."""
+    items = list(items)
+    return items if VERBOSE or len(items) <= n else items[:n] + [f"... {len(items) - n} more (--verbose lists all)"]
+
+
+DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.2, 2048
+
+
+def setting(value, name, kind, lo, hi, default):
+    """llm.temperature / llm.maxTokens (or its command-line flag): the default when missing or null, else a number in [lo, hi]."""
+    if value is None:
+        return default
+    try:
+        if isinstance(value, bool) or (kind is int and isinstance(value, float) and not value.is_integer()):
+            raise ValueError
+        v = kind(value)
+    except (TypeError, ValueError):
+        v = None
+    if v is None or not lo <= v <= hi:
+        raise SystemExit(f"llm.{name} must be a {'whole ' if kind is int else ''}number from {lo} to {hi}, got {value!r}")
+    return v
+
+
 def config_path():
     return os.path.abspath(os.environ.get("CHANGELOG_CONFIG") or os.path.join(ROOT, "config.json"))
 

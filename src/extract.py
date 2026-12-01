@@ -1,7 +1,7 @@
 """Step 1: read git tags, support/* branches and develop; update the "git" section of paths.data (deduplicated commit entries)."""
 import subprocess, re, json, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, log, update_doc
+from common import config, log, detail, capped, eta, update_doc
 from changes import Changes, Tickets, excluder
 import time
 
@@ -79,6 +79,7 @@ changes = Changes(TICKET, DD["subjectMinWords"], DD["subjectMaxDays"])
 order = sorted(range(len(ranges)), key=lambda i: (ranges[i]["unreleased"], ranges[i].get("env", False), ranges[i]["date"], vkey(ranges[i]["version"].split(" ")[0].replace("x", "999"))))
 stats = {}
 excluded = {}  # pattern -> {sha: subject}
+T_RANGES = time.monotonic()
 for n, i in enumerate(order, 1):
     r = ranges[i]
     rng = f"{r['frm']}..{r['to']}"
@@ -99,11 +100,11 @@ for n, i in enumerate(order, 1):
         else: n_dup += 1
     stats[r["version"]] = dict(new=n_new, dup=n_dup, excluded=n_excl)
     log(f"    {n_new} new, {n_dup} already seen, {n_excl} excluded "
-        f"({time.monotonic() - t0:.1f}s); {len(changes.entries)} changes so far")
+        f"({time.monotonic() - t0:.1f}s); {len(changes.entries)} changes so far; {eta(n, len(order), T_RANGES)}")
 
 for pat, hits in excluded.items():
-    log(f"excluded by {pat!r}: {len(hits)} commits")
-    for subj in sorted(set(hits.values())): log(f"    {subj}")
+    log(f"excluded by {pat if len(pat) <= 70 else pat[:67] + '...'!r}: {len(hits)} commits")
+    for subj in sorted(set(hits.values())): detail(f"    {subj}")
 
 # every commit reachable from each line (its tags and its branch): tells a ported commit from an inherited one
 line_of = {r["version"]: r["line"] for r in ranges}

@@ -5,7 +5,7 @@ kept as it is; its AI results live in the AI cache (paths.aiCache), which build 
 import functools, os, re, subprocess, sys
 from collections import Counter, defaultdict, OrderedDict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, load, log, load_doc, update_doc, lineage
+from common import config, path, load, log, detail, load_doc, update_doc, lineage
 from changes import excluder
 
 CFG = config()
@@ -49,7 +49,7 @@ for k in sorted(PEOPLE, key=lambda k: DISP[k].casefold()):
     for raw, cnt in sorted(PEOPLE[k]["names"].items(), key=lambda x: -x[1]):
         if raw != DISP[k]:
             how = "alias" if RES[k][1] == "alias" else "same email" if RES[k][0] == DISP[k] else "same name, other case"
-            log(f"  {raw!r:<34} -> {DISP[k]!r} ({how}, {cnt} commits)")
+            detail(f"  {raw!r:<34} -> {DISP[k]!r} ({how}, {cnt} commits)")
 bad = [(k, raw, cnt) for k in PEOPLE if RES[k][1] == "invalid" for raw, cnt in PEOPLE[k]["names"].items()]
 if bad:
     log(f"WARNING: {len(bad)} author name(s) are not a full name and have no alias; they are shown as written."

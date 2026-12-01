@@ -6,7 +6,7 @@
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, log, ai_coverage, load_doc, load_cache, valid_text
+from common import config, path, log, capped, ai_coverage, load_doc, load_cache, valid_text
 from enrich import title_issues, TITLE_MAX, TAGS
 
 CFG = config()
@@ -57,7 +57,7 @@ for v, ok, n in cov["per_release"]:
     if ok < n:
         log(f"  {v}: {ok}/{n}")
 if cov["missing"]:
-    log("  missing: " + " ".join(cov["missing"][:30]) + (" ..." if len(cov["missing"]) > 30 else "")
+    log("  missing: " + " ".join(capped(cov["missing"], 30))
         + "  (run: python changelog.py enrich)")
 
 if TAGS:
@@ -69,6 +69,6 @@ if TAGS:
 bad = {k: title_issues(v["title"]) for k, v in sorted(data["ai"].items()) if v.get("title") and title_issues(v["title"])}
 if bad:
     log(f"AI short titles to redo: {len(bad)} over llm.titleMaxChars ({TITLE_MAX}) or off the '<Keyword> <Module>: <what changed>' pattern")
-    for k, why in bad.items():
-        log(f"  {k}: {', '.join(why)}")
-    log("  redo them: python changelog.py enrich --force-titles " + " ".join(bad) + " && python changelog.py render")
+    for k in capped(bad):
+        log(f"  {k}: {', '.join(bad[k])}" if k in bad else f"  {k}")
+    log("  redo them: python changelog.py enrich --force-titles " + " ".join(capped(bad, 15)) + " && python changelog.py render")

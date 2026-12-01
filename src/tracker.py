@@ -19,7 +19,8 @@ Usage (step `tracker`: loads every changelog ticket not cached yet; enrich also 
 """
 import argparse, concurrent.futures, datetime, json, os, re, sys, threading, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, config_path, load, save, load_doc
+import time
+from common import config, config_path, load, save, load_doc, eta, VERBOSE
 
 
 def cache_path(cfg):
@@ -125,8 +126,10 @@ def main():
     doc = load_doc(cfg)
     ids = a.ids or list(dict.fromkeys(k["id"] for r in doc.get("releases") or [] for k in r["tickets"]))
     todo = [i for i in ids if t.wanted(i) and (a.refresh or i not in t.cache)]
-    print(f"{len(todo)} ticket(s) to load from {cfg['tracker'].get('name', 'the tracker')}; "
+    print(f"{len(todo)} ticket(s) to load from {cfg['tracker'].get('name', 'the tracker')} "
+          f"({'refresh: ignoring the cache' if a.refresh else 'only those not cached'}, {t.api.get('workers', 4)} parallel); "
           f"{len(t.cache)} in {os.path.relpath(t.path)}", flush=True)
+    t0, step = time.monotonic(), max(1, len(todo) // 10)
     done, lock = dict(ok=0, notFound=0, failed=0), threading.Lock()
 
     def one(n, i):
@@ -137,7 +140,10 @@ def main():
             return
         with lock:
             done["ok" if rec else "notFound"] += 1
-            print(f"[{n}/{len(todo)}] {i}: " + (f"{rec['name'][:80]!r}, {len(rec['desc'])} chars of description" if rec else "not found"), flush=True)
+            if VERBOSE:
+                print(f"[{n}/{len(todo)}] {i}: " + (f"{rec['name'][:80]!r}, {len(rec['desc'])} chars of description" if rec else "not found"), flush=True)
+            elif n % step == 0 or n == len(todo):  # ten progress lines, not one per ticket
+                print(f"  {eta(n, len(todo), t0)}: {done['ok']} loaded, {done['notFound']} not found, {done['failed']} failed", flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, t.api.get("workers", 4))) as pool:
         list(pool.map(lambda x: one(*x), enumerate(todo, 1)))

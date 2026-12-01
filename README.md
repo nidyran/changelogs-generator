@@ -97,6 +97,11 @@ improvement, breaking) are tagged too, under `ai["commit:<sha>"]`. The page show
 tags no longer in the config and logs how many changes are tagged. `--force-tags` redoes them, `--no-tags` skips them.
 
 Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run.
+
+### Run log
+
+Every run starts with a `parameters:` block: the command and steps, verbosity, repository, versions, develop and environment ranges, dedup settings, tracker, LLM settings (model, endpoint, temperature, max tokens, workers, retries, and whether the key variable is set, never its value) and paths. `enrich` also logs the effective flags it ran with (`force`, `limit`, `ids` ...).
+Loops report progress as `n/total (percent), ~seconds left`. The log shows counts only: excluded commits per pattern, author aliases, one tracker line per ticket and the AI title and tags of each ticket are listed only with `--verbose` (`python changelog.py --verbose all`) or `CHANGELOG_VERBOSE=1`.
 Every LLM call is retried up to `llm.retries` (3) times on any failure: HTTP error, network error or timeout, a malformed
 response, or an invalid reply (empty, or a JSON object such as a safety classifier's `{"User Safety": "safe"}`).
 

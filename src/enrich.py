@@ -21,30 +21,13 @@ Usage:
 """
 import argparse, concurrent.futures, datetime, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text
+from common import (config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text, setting, detail, eta, VERBOSE,
+                    DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS)
 from tracker import Tracker
 
 CFG = config()
 LLM = CFG["llm"]
 REPO = CFG["repo"]
-
-DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.2, 2048
-
-
-def setting(value, name, kind, lo, hi, default):
-    """llm.temperature / llm.maxTokens (or its command-line flag): the default when missing or null, else a number in [lo, hi]."""
-    if value is None:
-        return default
-    try:
-        if isinstance(value, bool) or (kind is int and isinstance(value, float) and not value.is_integer()):
-            raise ValueError
-        v = kind(value)
-    except (TypeError, ValueError):
-        v = None
-    if v is None or not lo <= v <= hi:
-        raise SystemExit(f"llm.{name} must be a {'whole ' if kind is int else ''}number from {lo} to {hi}, got {value!r}")
-    return v
-
 
 TEMPERATURE = setting(LLM.get("temperature"), "temperature", float, 0, 2, DEFAULT_TEMPERATURE)
 MAX_TOKENS = setting(LLM.get("maxTokens"), "maxTokens", int, 1, 1_000_000, DEFAULT_MAX_TOKENS)  # output tokens of one reply
@@ -306,7 +289,11 @@ def main():
           f"{sum(need_title(t['id']) for t in todo)} short title(s), {sum(need_tags(t['id']) for t in todo)} tag set(s); "
           f"{len(ai)} change(s) with AI text in {os.path.relpath(cache_path(CFG))}", flush=True)
 
+    print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} workers={a.workers} "
+          f"retries={RETRIES} force={a.force} force_titles={a.force_titles} force_tags={a.force_tags} titles={want_title} tags={want_tags} "
+          f"refresh_inputs={a.refresh_inputs} dry_run={a.dry_run} limit={a.limit or 'none'} ids={a.ids or 'all'}", flush=True)
     lock = LOCK
+    T0 = time.monotonic()
     trk = Tracker(CFG, a.refresh_inputs)
     done = dict(desc=0, title=0, tags=0, failed=0, skipped=0)
 
@@ -319,7 +306,7 @@ def main():
         inp = dict(inp, tracker=trk_data)
         nd, nt, ng = need_desc(i), need_title(i), need_tags(i)
         with lock:
-            print(f"[{n}/{len(todo)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
+            print(f"[{eta(n, len(todo), T0)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
                   + (f", {TRACKER_NAME} ticket" if inp["tracker"] else "") + "; "
                   + " + ".join(w for w, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
             if a.dry_run:
@@ -357,8 +344,8 @@ def main():
             ai[i] = rec
             save_cache(CFG, ai); save(ap_, data)  # after each ticket, so a stopped run keeps its progress (AI text, inputs)
             done["desc"] += nd; done["title"] += bool(nt and rec.get("title")); done["tags"] += bool(ng and rec.get("tags"))
-            if nt: print(f"  {i}: {t['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
-            if ng and rec.get("tags"): print(f"  {i}: tags: {', '.join(rec['tags'])}", flush=True)
+            if VERBOSE and nt: print(f"  {i}: {t['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
+            if VERBOSE and ng and rec.get("tags"): print(f"  {i}: tags: {', '.join(rec['tags'])}", flush=True)
         time.sleep(LLM["delaySeconds"])
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1 if a.dry_run else max(1, a.workers)) as pool:
