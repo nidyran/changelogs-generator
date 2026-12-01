@@ -40,3 +40,8 @@ Only commit metadata and ancestry are used; no patch or diff is read. Logic: `sr
 | BP-04 | One commit merged into both lines | Same | Not marked |
 | BP-05 | Type `backport` in the page search | Search | Only changes with the badge match, plus any whose own text contains the word |
 | DIFF-01 | `GIT_TRACE` set to a file | `extract`, `build`, `render` | The trace has no `patch-id`, `git diff`, `format-patch`, `git cherry`, or `git log` with a patch or stat option |
+| ENV-01 | `versions.environments` has `{version: "QA (release/qa)", line: "qa", from: "1.0.1", ref: "release/qa"}`; the branch is ahead of develop | `extract`, `build`, `render` | An unreleased release on line `qa`, labelled with its `version`, listing only the commits not already on develop, a support branch or a tag |
+| ENV-02 | A commit on `release/qa` with the same ticket as a develop/support change | `extract`, `build` | The change keeps its backport badge between the support line and develop only; `qa` is neither source nor target |
+| ENV-03 | A commit in both develop and `release/qa` | `extract` | Listed under develop (environment ranges are processed last) |
+| ENV-04 | A line without a number (`qa`) next to `1.10.x`, `1.9.x`, `1.2.x` | `render` | Columns: `qa`, `1.10.x`, `1.9.x`, `1.2.x` |
+| ENV-05 | `versions.environments` missing | `extract` | No environment column |

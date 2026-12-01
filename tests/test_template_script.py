@@ -60,6 +60,16 @@ console.log(JSON.stringify(Object.fromEntries(Object.values(lineCards).flat().ma
         self.assertEqual(rows["4.1.13"], ["0000", "2026-10-05"])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_environment_line_heads_the_columns(self):
+        """A line without a number (a test environment branch) comes first; numbered lines stay newest first."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const vnum=.*\n", html).group(0) + re.search(r"const lnum=.*\nconst LINES=.*\n", html).group(0)
+        js = 'const D={releases:[{line:"1.2.x"},{line:"qa"},{line:"1.10.x"},{line:"1.9.x"}]};' + src + "console.log(JSON.stringify(LINES));"
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), ["qa", "1.10.x", "1.9.x", "1.2.x"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_timeline_labels_fit(self):
         """Timeline labels stay inside the track; one that would overlap the label kept on its right is hidden."""
         html = open(TEMPLATE, encoding="utf-8").read()

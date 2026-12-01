@@ -70,6 +70,7 @@ LLM about new tickets).
 | `topics` | `{name: regex}`: groups the changes of a release by topic (case-insensitive, first match wins, else "Other") |
 | `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release starts |
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
+| `versions.environments` | optional `[{version, line, from, ref}]`: a branch of a test environment (e.g. `release/qa`) that is no support line. It gets a column of its own, labelled `version`, listing what `ref` has beyond `from` and is not already listed on a release, support branch or develop; it takes no part in backport detection |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
 | `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), `ticketPatterns` (required list of ticket regexes), commit type map, subject-match limits |

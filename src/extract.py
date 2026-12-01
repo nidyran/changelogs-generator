@@ -35,7 +35,12 @@ for sb in VC["supportBranches"]:
 dv = VC["develop"]
 ranges.append(dict(version=dv["version"], line=dv["line"], frm=dv["from"], to=dv["ref"], unreleased=True, hotfix=False,
                    date=git("log", "-1", "--format=%cs", dv["ref"]).strip()))
-log(f"{len(ranges)} ranges: {len(tags)} releases, {len(VC['supportBranches'])} support branches, develop ({dv['ref']})")
+# environment branches (a test or QA branch that is no support line): one unreleased range each, in a column of its own
+for env in VC.get("environments") or []:
+    ranges.append(dict(version=env["version"], line=env["line"], frm=env["from"], to=env["ref"], unreleased=True, hotfix=False, env=True,
+                       date=git("log", "-1", "--format=%cs", env["ref"]).strip()))
+log(f"{len(ranges)} ranges: {len(tags)} releases, {len(VC['supportBranches'])} support branches, develop ({dv['ref']})"
+    + "".join(f", {e['version']} ({e['ref']})" for e in VC.get("environments") or []))
 
 excluded_by = excluder(DD)
 try:
@@ -70,7 +75,8 @@ def add_author(e, name, email):
         e["authors"].append(key)
 
 changes = Changes(TICKET, DD["subjectMinWords"], DD["subjectMaxDays"])
-order = sorted(range(len(ranges)), key=lambda i: (ranges[i]["unreleased"], ranges[i]["date"], vkey(ranges[i]["version"].split(" ")[0].replace("x", "999"))))
+# an environment branch comes last: what its line shares with a support line or develop is listed there, only the rest in its own column
+order = sorted(range(len(ranges)), key=lambda i: (ranges[i]["unreleased"], ranges[i].get("env", False), ranges[i]["date"], vkey(ranges[i]["version"].split(" ")[0].replace("x", "999"))))
 stats = {}
 excluded = {}  # pattern -> {sha: subject}
 for n, i in enumerate(order, 1):

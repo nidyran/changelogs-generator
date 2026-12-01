@@ -28,6 +28,7 @@ paths in it are relative to the config file's folder) and set:
 | `topics` | `{name: regex}` grouping each release's changes (case-insensitive, first match wins, else Other) |
 | `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release range starts |
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
+| `versions.environments` | optional `[{version, line, from, ref}]`: a test-environment branch (e.g. `release/qa`), shown as an unreleased column of its own, never a backport source or target |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
 | `versions.closedLines` | lines no longer supported, with the message shown |
 | `dedup.ticketPatterns` | required list of regexes matching the ticket IDs of the repository, at most one capture group each (the ID; none = the whole match). No default: `extract` stops when it is missing or empty, so look-alikes such as `SHA-256` or `SL-16` are never tickets |

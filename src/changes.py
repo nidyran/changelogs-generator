@@ -131,7 +131,7 @@ class Changes:
         for lines in related.values():
             for a in lines:
                 for b in lines:
-                    if vkey(b) <= vkey(a):
+                    if not vkey(a) or vkey(b) <= vkey(a):  # an environment branch (line "qa") is neither a source nor a target of a port
                         continue
                     ported, source = lines[a] - history[b], lines[b] - history[a]
                     if ported and source:

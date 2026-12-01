@@ -141,7 +141,8 @@ document.getElementById("sub").textContent=`${D.releases.filter(r=>!r.un).length
 const range=rs=>{const vs=rs.map(r=>((r.un?r.snap:r.v)||"").match(/^v?\d+\.\d+\.\d+/)).filter(Boolean).map(m=>({v:m[0]})).sort((a,b)=>cmp(b,a));
  return vs.length?`${vs[0].v} → ${vs.at(-1).v}`:""};
 {const rg=range(D.releases),h1=document.getElementById("h1");if(D.meta&&D.meta.title)h1.textContent=document.title=D.meta.title;if(rg){h1.textContent+=": "+rg;document.title+=" "+rg}}
-const LINES=[...new Set(D.releases.map(r=>r.line))].sort((a,b)=>vnum(b)[1]-vnum(a)[1]);
+const lnum=l=>{const n=vnum(l)[1];return Number.isFinite(n)?n:Infinity};  // an environment line ("qa") has no number: it heads the columns
+const LINES=[...new Set(D.releases.map(r=>r.line))].sort((a,b)=>lnum(a)===lnum(b)?0:lnum(b)>lnum(a)?1:-1);
 let sel={line:LINES.find(l=>D.releases.some(r=>r.line===l&&!r.un))||LINES[0],v:null};
 const ms=d=>Date.parse(d+"T00:00:00Z");
 const dates=D.releases.map(r=>ms(r.date));

@@ -8,6 +8,7 @@ TICKET = Tickets([PATTERN])
 with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as _f:
     CONFIG = json.load(_f)
 DEV = "1.1.0 (unreleased)"
+QA = "QA (release/qa)"
 
 
 # runs the whole page script on a stub DOM; c-* and t-* elements exist only when render() has drawn them
@@ -245,6 +246,10 @@ class PipelineTest(unittest.TestCase):
             git("checkout", "-q", b)
             git("merge", "-q", "--no-ff", "-m", "Merge forward", fwd)
         commit("feat: develop only")
+        # a branch of the test environment: no support line, ahead of develop
+        git("checkout", "-q", "-b", "release/qa")
+        commit("fix: PTX-2 checked on the qa environment")
+        commit("feat: PTX-3 only on qa")
 
         cfg = json.loads(json.dumps(CONFIG))
         cfg.update(repo=repo, title="T")
@@ -252,7 +257,8 @@ class PipelineTest(unittest.TestCase):
         cfg["paths"]["template"] = os.path.join(ROOT, "template", "changelog.html")
         cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", firstFrom="0.9", closedLines={},
                                supportBranches=[dict(line="1.0", branch="support/1.0.x")],
-                               develop={"version": DEV, "line": "1.1.x", "from": "1.0.1", "ref": "develop"})
+                               develop={"version": DEV, "line": "1.1.x", "from": "1.0.1", "ref": "develop"},
+                               environments=[{"version": QA, "line": "qa", "from": "1.0.1", "ref": "release/qa"}])
         cfg_file = os.path.join(cls.dir, "config.json")
         with open(cfg_file, "w", encoding="utf-8") as f:
             json.dump(cfg, f)
@@ -300,6 +306,17 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual((len(ptx1["c"]), ptx1.get("bp")), (2, None))
         for text in ("shared by a merge", "merged forward later", "develop only"):
             self.assertNotIn("bp", self.entry(text), text)
+
+    def test_environment_branch_has_its_own_column(self):
+        qa = [r for r in self.doc["releases"] if r["line"] == "qa"]
+        self.assertEqual([(r["v"], r.get("un")) for r in qa], [(QA, True)])
+        self.assertEqual(self.entry("only on qa")["v"], QA)
+        # its commits are not backports, and are not the source of one
+        self.assertNotIn("bp", self.entry("only on qa"))
+        # what develop already lists stays on develop; the QA column shows only what is beyond it
+        self.assertEqual((self.entry("develop only")["v"], self.entry("tidy the build")["v"]), (DEV, DEV))
+        ptx2 = next(e for e in self.doc["entries"] if e["k"] == ["PTX-2"])
+        self.assertEqual(ptx2.get("bp"), {"1.0.1": [DEV]})
 
     def run_page(self, js, html=None):
         script = re.search(r"<script>([\s\S]*?)</script>", html or self.html).group(1)
