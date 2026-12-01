@@ -1,5 +1,5 @@
-"""Step 3: write an AI description and title for each ticket into the AI cache (paths.aiCache, default out/ai-data-cache.json),
-keyed by ticket ID. It reads the releases and entries sections of paths.data but never changes them; render.py merges
+"""Step 3: write an AI description and title for each ticket and ticketless change into the AI cache (paths.aiCache, default out/ai-data-cache.json),
+keyed by ticket ID or "commit:<sha>". It reads the releases and entries sections of paths.data but never changes them; render.py merges
 both into the page. Changes already in the cache are not sent to the LLM again (unless forced).
 
 For each ticket it gathers three inputs:
@@ -8,20 +8,22 @@ For each ticket it gathers three inputs:
   - the ticket's name and description from the issue tracker (tracker.py, when tracker.api is set), cached in paths.trackerCache
 Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl in config.json, key in the env
 variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under cache[<ID>], plus the short title (title) and the
-component tags (tags: 1 to llm.maxTags names from llm.changeTags). The ticketless changes the page lists (releases without
-tickets) get tags only, under cache["commit:<sha>"].
+component tags (tags: 1 to llm.maxTags names from llm.changeTags). Every ticketless change gets the same, after the tickets,
+under cache["commit:<sha>"] (its first commit), from that commit's message only: no merge request or tracker lookup.
+A change (ticketless or not) with no merge request and no tracker data gets stricter prompts: llm.commitOnlySystemPrompt for
+the description, llm.commitOnlyRule added to the title and tags prompts.
 
 Usage:
-  python src/enrich.py                 # every ticket without a description, title or tags (and untagged ticketless changes)
-  python src/enrich.py ABC-123 ...     # only these tickets
-  options: --force (redo existing), --force-titles, --force-tags, --no-titles, --no-tags,
+  python src/enrich.py                 # every ticket and ticketless change without a description, title or tags
+  python src/enrich.py ABC-123 ...     # only these changes (ticket IDs or commit:<sha>)
+  options: --force (first wipes the AI text it redoes: the whole cache, or only the given IDs / --limit changes), --force-titles, --force-tags, --no-titles, --no-tags,
            --limit N, --dry-run (gather inputs and print the prompt, no LLM call),
            --refresh-inputs (ignore the input and tracker caches), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U,
            --temperature T (default llm.temperature, else 0.2), --max-tokens N (output tokens per reply, default llm.maxTokens, else 2048)
 """
-import argparse, concurrent.futures, datetime, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import argparse, concurrent.futures, datetime, email.utils, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text, setting, detail, eta, VERBOSE,
+from common import (config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text, ticketless, setting, VERBOSE,
                     DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS)
 from tracker import Tracker
 
@@ -33,6 +35,27 @@ TEMPERATURE = setting(LLM.get("temperature"), "temperature", float, 0, 2, DEFAUL
 MAX_TOKENS = setting(LLM.get("maxTokens"), "maxTokens", int, 1, 1_000_000, DEFAULT_MAX_TOKENS)  # output tokens of one reply
 
 SYSTEM = LLM["systemPrompt"]
+# A change known only by its commit messages has its own description prompt, and a rule added to the title and tags prompts:
+# the usual ones ask for more than a commit message says (why it matters, what to do when upgrading), which the LLM makes up
+COMMIT_ONLY_SYSTEM = LLM.get("commitOnlySystemPrompt") or (
+    "You write release-note entries for a software product. You only have a title, a change type and commit messages. "
+    "In 1 or 2 plain sentences, say what changed, using only what they state. One sentence is enough. "
+    "Do not add causes, benefits, impact or affected areas they do not state. Mention upgrade steps only if they state them; "
+    "otherwise do not mention upgrading at all, not even to say that nothing is needed. "
+    "No headings, no bullet points, no ticket IDs, no markdown.")
+COMMIT_ONLY_RULE = LLM.get("commitOnlyRule") or (
+    "You only have a title, a change type and commit messages. Do not add details they do not state. "
+    "If they are vague, stay equally general.")
+
+
+def commit_only(inp):
+    """True when neither a merge request nor the issue tracker says anything about the change (always so without a ticket)."""
+    return not inp.get("mrs") and not inp.get("tracker")
+
+
+def with_rule(system, inp):
+    return system + "\n" + COMMIT_ONLY_RULE if commit_only(inp) else system
+
 TRACKER_NAME = (CFG.get("tracker") or {}).get("name") or "Tracker"
 
 
@@ -117,7 +140,9 @@ TITLE_SYSTEM = (LLM.get("titleSystemPrompt") or (
     "{keywords}", "\n".join(f"  - {k}: {v}" for k, v in TITLE_KEYWORDS.items()))
 TITLE_MAX = LLM.get("titleMaxChars", 100)
 TITLE_RE = re.compile(r"^(?:" + "|".join(map(re.escape, TITLE_KEYWORDS)) + r") [^:]{2,40}: \S")
-RETRIES = LLM.get("retries", 3)
+MAX_WAIT = 60  # longest wait in seconds between two tries of an LLM call, unless the server asks for more (Retry-After)
+MAX_RETRY_AFTER = 3600  # a longer Retry-After is cut to this: another key or model behind the endpoint may be free before
+STOP = threading.Event()  # set on Ctrl+C: ends the waits of the LLM calls being retried
 
 
 def title_ok(t):
@@ -143,15 +168,15 @@ def clean_title(s):
 
 def short_title(ticket, inp, desc, model, base):
     """-> (title, model): asks once more when the first is over llm.titleMaxChars or does not follow the pattern."""
-    user = title_prompt(ticket, inp, desc)
-    t, m = complete(user, model, base, TITLE_SYSTEM)
+    user, system = title_prompt(ticket, inp, desc), with_rule(TITLE_SYSTEM, inp)
+    t, m = complete(user, model, base, system)
     t = clean_title(t)
     issues = ([f"it is too long ({len(t)} characters, at most {TITLE_MAX})"] if len(t) > TITLE_MAX else []) + \
              ([f"it does not follow '<Keyword> <Module>: <what changed>' with one of: {', '.join(TITLE_KEYWORDS)}"]
               if not title_ok(t) else [])
     if issues:
         t2, m2 = complete(user + f"\n\nYour previous title was: {t}\nRewrite it: " + "; ".join(issues) + ".",
-                          model, base, TITLE_SYSTEM)
+                          model, base, system)
         t, m = best_title([(t, m), (clean_title(t2), m2)])
     return t, m
 
@@ -195,28 +220,57 @@ def tags_prompt(ticket, inp):
 
 def change_tags(ticket, inp, model, base):
     """-> (tags, model): asks once more when the reply names none of llm.changeTags; [] when the second does not either."""
-    user = tags_prompt(ticket, inp)
-    t, m = complete(user, model, base, TAGS_SYSTEM)
+    user, system = tags_prompt(ticket, inp), with_rule(TAGS_SYSTEM, inp)
+    t, m = complete(user, model, base, system)
     tags = parse_tags(t)
     if not tags:
         t, m = complete(user + f"\n\nYour previous answer was: {t}\nIt names none of the listed components. "
-                        "Reply with names from the list only, separated by commas.", model, base, TAGS_SYSTEM)
+                        "Reply with names from the list only, separated by commas.", model, base, system)
         tags = parse_tags(t)
     return tags, m
 
 
-def complete(user, model, base, system=SYSTEM):
-    key = os.environ.get(LLM["apiKeyEnv"], "")
-    body = json.dumps(dict(model=model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
-                           messages=[dict(role="system", content=system), dict(role="user", content=user)])).encode()
+def retry_after(value):
+    """Seconds a Retry-After header asks for (a number or an HTTP date), at most MAX_RETRY_AFTER; 0 when missing, past or unreadable."""
+    try:
+        s = int(value)
+    except (TypeError, ValueError):
+        try:
+            s = int(email.utils.parsedate_to_datetime(value).timestamp() - time.time()) + 1
+        except (TypeError, ValueError, OverflowError, OSError):
+            return 0
+    return min(max(s, 0), MAX_RETRY_AFTER)
+
+
+def endpoint(base):
+    """llm.baseUrl with its ${VAR} / ${VAR:-default} replaced and a scheme; stops when a variable is unset."""
     base = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m.group(1)) or (m.group(2) or ""), base)
     if "://" not in base: base = "http://" + base
     if "${" in base or base.startswith("http://:"): raise SystemExit(f"llm.baseUrl has an unset variable: {base}")
-    req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=body, method="POST",
+    return base.rstrip("/")
+
+
+def wipe(ai, ids, fields):
+    """Removes these fields (desc, title, tags), with their model and date, from the AI cache entries in ids; an entry left without text goes."""
+    keys = dict(desc=("desc", "model", "at", "inputs"), title=("title", "titleModel", "titleAt"), tags=("tags", "tagsModel", "tagsAt"))
+    for i in ids:
+        if i not in ai: continue
+        for k in (k for f in fields for k in keys[f]): ai[i].pop(k, None)
+        if not any(ai[i].get(f) for f in keys): del ai[i]
+
+
+def complete(user, model, base, system=SYSTEM):
+    """-> (reply, model used). Any failure (rate limit or other HTTP error, network, bad or invalid reply) is retried until
+    the call succeeds, with no limit: only Ctrl+C or killing the run ends it."""
+    key = os.environ.get(LLM["apiKeyEnv"], "")
+    body = json.dumps(dict(model=model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
+                           messages=[dict(role="system", content=system), dict(role="user", content=user)])).encode()
+    req = urllib.request.Request(endpoint(base) + "/chat/completions", data=body, method="POST",
                                  headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + key} if key else {})})
-    err = ""
-    for attempt in range(RETRIES + 1):  # every failure (HTTP error, network, bad or invalid reply) is retried llm.retries times
-        wait = 5 * (attempt + 1)
+    attempt = 0
+    while True:
+        attempt += 1
+        wait = min(5 * attempt, MAX_WAIT)
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 res = json.load(r)
@@ -225,20 +279,22 @@ def complete(user, model, base, system=SYSTEM):
                 return text, used
             err = f"invalid reply from {used}: {text[:80]!r}"  # e.g. a safety classifier's {"User Safety": "safe", ...}
         except urllib.error.HTTPError as e:
-            err = f"HTTP {e.code} {e.read().decode(errors='replace')[:200]}"
-            wait = int(e.headers.get("Retry-After") or 0) or wait
-        except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+            wait = retry_after(e.headers.get("Retry-After")) or wait
+            try:
+                err = f"HTTP {e.code} {e.read().decode(errors='replace')[:200]}"
+            except Exception:  # the connection dropped while the error was read
+                err = f"HTTP {e.code}"
+        except Exception as e:  # network error, timeout, reply cut off or malformed
             err = f"{type(e).__name__}: {e}"
-        if attempt < RETRIES:
-            print(f"  {err}; retry {attempt + 1}/{RETRIES} in {wait}s", flush=True)
-            time.sleep(wait)
-    raise SystemExit(f"LLM call failed after {RETRIES} retries: {err}")
+        if VERBOSE: print(f"  {err}; retry {attempt} in {wait}s", flush=True)
+        if STOP.wait(wait):
+            raise SystemExit("stopped")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ids", nargs="*")
-    ap.add_argument("--force", action="store_true", help="redo descriptions and titles")
+    ap.add_argument("--force", action="store_true", help="wipe the AI text (of every change, or only of the given IDs / --limit changes), then write it again")
     ap.add_argument("--force-titles", action="store_true", help="redo the short titles only")
     ap.add_argument("--no-titles", action="store_true", help="write no short titles")
     ap.add_argument("--force-tags", action="store_true", help="redo the component tags (llm.changeTags)")
@@ -271,17 +327,12 @@ def main():
     for r in data["releases"]:
         for t in r["tickets"]:
             tickets.setdefault(t["id"], t)
-    # the ticketless changes the page lists (a release without tickets shows its commits) get tags only, keyed "commit:<sha>"
-    for r in data["releases"]:
-        if r["tickets"]: continue
-        for e in data["entries"]:
-            if e["v"] == r["v"] and not e["k"] and e["t"] in ("breaking", "feature", "fix", "improvement"):
-                cid = "commit:" + e["c"][0]
-                tickets.setdefault(cid, dict(id=cid, ti=e["ti"], t=e["t"])); commits[cid] = [e["c"][0]]
+    # then the ticketless changes, written from their first commit's message alone
+    for cid, e in ticketless(data).items():
+        tickets[cid] = dict(id=cid, ti=e["ti"], t=e["t"]); commits[cid] = [e["c"][0]]
     want_title, want_tags = not a.no_titles, not a.no_tags and bool(TAGS)
-    ticket = lambda i: not i.startswith("commit:")
-    need_desc = lambda i: ticket(i) and (a.force or not valid_text((ai.get(i) or {}).get("desc")))
-    need_title = lambda i: ticket(i) and want_title and (a.force or a.force_titles or not valid_text((ai.get(i) or {}).get("title")))
+    need_desc = lambda i: a.force or not valid_text((ai.get(i) or {}).get("desc"))
+    need_title = lambda i: want_title and (a.force or a.force_titles or not valid_text((ai.get(i) or {}).get("title")))
     need_tags = lambda i: want_tags and (a.force or a.force_tags or not (ai.get(i) or {}).get("tags"))
     todo = [t for i, t in tickets.items() if (not a.ids or i in a.ids) and (need_desc(i) or need_title(i) or need_tags(i))]
     if a.limit: todo = todo[:a.limit]
@@ -290,25 +341,37 @@ def main():
           f"{len(ai)} change(s) with AI text in {os.path.relpath(cache_path(CFG))}", flush=True)
 
     print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} workers={a.workers} "
-          f"retries={RETRIES} force={a.force} force_titles={a.force_titles} force_tags={a.force_tags} titles={want_title} tags={want_tags} "
+          f"retries=until success force={a.force} force_titles={a.force_titles} force_tags={a.force_tags} titles={want_title} tags={want_tags} "
           f"refresh_inputs={a.refresh_inputs} dry_run={a.dry_run} limit={a.limit or 'none'} ids={a.ids or 'all'}", flush=True)
+    if a.force and not a.dry_run:
+        endpoint(a.base_url)  # stops on a bad llm.baseUrl before anything is wiped
+        wipe(ai, [t["id"] for t in todo] if a.ids or a.limit else list(ai),  # a full run also drops changes no longer listed
+             ["desc"] + ["title"] * want_title + ["tags"] * want_tags)  # what --no-titles / --no-tags skips is kept
+        save_cache(CFG, ai)
     lock = LOCK
-    T0 = time.monotonic()
     trk = Tracker(CFG, a.refresh_inputs)
-    done = dict(desc=0, title=0, tags=0, failed=0, skipped=0)
+    done = dict(changes=0, desc=0, title=0, tags=0, failed=0, skipped=0)
+    errors = []
+    chatty = VERBOSE or a.dry_run  # otherwise the loop only logs its progress
 
-    def one(n, t):
+    def progress():
+        """Call with the lock held, once a change is finished (written or skipped, not failed)."""
+        done["changes"] += 1
+        print(f"{done['changes']}/{len(todo)}", flush=True)
+
+    def one(t):
         i = t["id"]
         inp = inputs(data, i, commits.get(i, []), a.refresh_inputs)
         trk_data, trk_err = tracker_data(trk, i)
-        if trk_err:
+        if trk_err and chatty:
             with lock: print(f"  {i}: no tracker data, written from MRs and commits: {trk_err}", flush=True)
         inp = dict(inp, tracker=trk_data)
         nd, nt, ng = need_desc(i), need_title(i), need_tags(i)
         with lock:
-            print(f"[{eta(n, len(todo), T0)}] {i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
-                  + (f", {TRACKER_NAME} ticket" if inp["tracker"] else "") + "; "
-                  + " + ".join(w for w, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
+            if chatty:
+                print(f"{i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
+                      + (f", {TRACKER_NAME} ticket" if inp["tracker"] else "") + (" (commit-only prompts)" if commit_only(inp) else "") + "; "
+                      + " + ".join(w for w, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
             if a.dry_run:
                 if nd: print(prompt(t, inp)[:2000])
                 if nt: print("--- title prompt" + (" (uses the description written first)" if nd else "") + ":\n"
@@ -317,12 +380,15 @@ def main():
                              + tags_prompt(dict(t, ti=(ai.get(i) or {}).get("title") or t["ti"]), inp)[:2000])
         if a.dry_run: return
         if not inp["mrs"] and not inp.get("messages") and not inp["tracker"]:
-            with lock: print(f"  {i}: no inputs, skipped", flush=True); done["skipped"] += 1
+            with lock:
+                if VERBOSE: print(f"  {i}: no inputs, skipped", flush=True)
+                done["skipped"] += 1
+                progress()
             return
         rec = dict(ai.get(i) or {})
         try:
             if nd:
-                desc, model = complete(prompt(t, inp), a.model, a.base_url)
+                desc, model = complete(prompt(t, inp), a.model, a.base_url, COMMIT_ONLY_SYSTEM if commit_only(inp) else SYSTEM)
                 rec.update(desc=desc, model=model, at=datetime.datetime.now().isoformat(timespec="seconds"),
                            inputs=dict(mrs=[m["iid"] for m in inp["mrs"]], commits=len(inp["commits"])))
             if nt:
@@ -333,10 +399,13 @@ def main():
                 tags, model = change_tags(dict(t, ti=rec.get("title") or t["ti"]), inp, a.model, a.base_url)
                 if tags:
                     rec.update(tags=tags, tagsModel=model, tagsAt=datetime.datetime.now().isoformat(timespec="seconds"))
-                else:
+                elif VERBOSE:
                     with lock: print(f"  {i}: the LLM named none of llm.changeTags; no tags written", flush=True)
-        except BaseException as e:  # complete() exits on a hard failure; keep the other workers going
-            with lock: print(f"  {i}: failed: {e}", flush=True); done["failed"] += 1
+        except BaseException as e:  # LLM failures are retried in complete(), so this is another error (e.g. llm.baseUrl) or Ctrl+C
+            with lock:
+                if VERBOSE: print(f"  {i}: failed: {e}", flush=True)
+                done["failed"] += 1
+                errors.append(f"{i}: {e}")
             if rec != (ai.get(i) or {}):  # keep what was written before the failed call
                 with lock: ai[i] = rec; save_cache(CFG, ai); save(ap_, data)
             return
@@ -346,13 +415,21 @@ def main():
             done["desc"] += nd; done["title"] += bool(nt and rec.get("title")); done["tags"] += bool(ng and rec.get("tags"))
             if VERBOSE and nt: print(f"  {i}: {t['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
             if VERBOSE and ng and rec.get("tags"): print(f"  {i}: tags: {', '.join(rec['tags'])}", flush=True)
+            progress()
         time.sleep(LLM["delaySeconds"])
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1 if a.dry_run else max(1, a.workers)) as pool:
-        list(pool.map(lambda x: one(*x), enumerate(todo, 1)))
+        jobs = [pool.submit(one, t) for t in todo]
+        try:
+            while concurrent.futures.wait(jobs, timeout=1).not_done: pass  # short waits: Windows ignores Ctrl+C during a long one
+        except KeyboardInterrupt:
+            STOP.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        for j in jobs: j.result()  # raises what a worker did not handle
     with lock: save(ap_, data)  # inputs fetched for skipped, failed or dry-run tickets
     print(f"done: {done['desc']} description(s), {done['title']} title(s), {done['tags']} tag set(s) written, "
-          f"{done['failed']} failed, {done['skipped']} skipped; {sum(1 for v in ai.values() if v.get('desc'))} described, "
+          f"{done['failed']} failed{f' (first: {errors[0]})' if errors else ''}, {done['skipped']} skipped; {sum(1 for v in ai.values() if v.get('desc'))} described, "
           f"{sum(1 for v in ai.values() if v.get('title'))} titled, {sum(1 for v in ai.values() if v.get('tags'))} tagged in total")
 
 

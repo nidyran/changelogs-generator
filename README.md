@@ -92,18 +92,34 @@ AI title and the hover card the original. The page's `AI labels` button shows or
 
 `enrich` also tags each change with the components it touches: 1 to `llm.maxTags` (3) names from `llm.changeTags`
 (`{name: hint for the LLM}`; the example lists backend, api, frontend, database, infrastructure), guessed from the short title, the commit messages and the merge request titles (prompt: `llm.tagsSystemPrompt`).
-A reply naming none of them is asked for once more. In releases without tickets, ticketless changes (feature, fix,
-improvement, breaking) are tagged too, under `ai["commit:<sha>"]`. The page shows the tags next to each change and the search matches them; `render` drops
+A reply naming none of them is asked for once more. The page shows the tags next to each change and the search matches them; `render` drops
 tags no longer in the config and logs how many changes are tagged. `--force-tags` redoes them, `--no-tags` skips them.
+
+Ticketless changes, whatever their type or release, get the same description, title and tags as tickets, after them, under
+`commit:<sha>` (their first commit) in the AI cache. They are written from that commit's message alone, with no merge request
+or tracker lookup. They can far outnumber the tickets and each takes about 3 LLM calls, so the first run can be long: it keeps
+its progress when stopped, and `enrich --limit N` runs it in batches. `enrich commit:<sha>` does only that change.
+
+A change with no merge request and no tracker data (every ticketless change, and some tickets) is known only by its commit
+messages, so the LLM tends to make up the rest. Its description uses `llm.commitOnlySystemPrompt` instead of `llm.systemPrompt`,
+and `llm.commitOnlyRule` is added to the title and tags prompts. Both have defaults; the `--verbose` log marks these changes with
+`(commit-only prompts)`. Text already in the cache is kept: redo it with `enrich --force <IDs>`.
+
+`--force` first wipes the AI text it is about to redo: the whole AI cache (also changes no longer listed), or only the given IDs or
+`--limit` changes. `--no-titles` / `--no-tags` keep the titles / tags; `--dry-run` or an unset variable in `llm.baseUrl` wipes nothing.
+There is no backup. If the run is stopped, go on **without** `--force`: with it, everything is wiped again.
 
 Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run.
 
 ### Run log
 
 Every run starts with a `parameters:` block: the command and steps, verbosity, repository, versions, develop and environment ranges, dedup settings, tracker, LLM settings (model, endpoint, temperature, max tokens, workers, retries, and whether the key variable is set, never its value) and paths. `enrich` also logs the effective flags it ran with (`force`, `limit`, `ids` ...).
-Loops report progress as `n/total (percent), ~seconds left`. The log shows counts only: excluded commits per pattern, author aliases, one tracker line per ticket and the AI title and tags of each ticket are listed only with `--verbose` (`python changelog.py --verbose all`) or `CHANGELOG_VERBOSE=1`.
-Every LLM call is retried up to `llm.retries` (3) times on any failure: HTTP error, network error or timeout, a malformed
-response, or an invalid reply (empty, or a JSON object such as a safety classifier's `{"User Safety": "safe"}`).
+`enrich` only shows its progress: one `done/total` line per finished change, between its opening lines and its summary (which gives the first error when changes failed). Retries and the details of each change are listed only with `--verbose`. The other loops report progress as `n/total (percent), ~seconds left`. The log shows counts only: excluded commits per pattern, author aliases, one tracker line per ticket and the AI title and tags of each ticket are listed only with `--verbose` (`python changelog.py --verbose all`) or `CHANGELOG_VERBOSE=1`.
+Every LLM call is retried until it succeeds, with no limit, on any failure: rate limit or other HTTP error, network error or
+timeout, a malformed response, or an invalid reply (empty, or a JSON object such as a safety classifier's `{"User Safety": "safe"}`).
+It waits 5 s, 10 s, 15 s... up to 60 s, or what `Retry-After` asks for (seconds or a date, at most 1 hour). `enrich` therefore does
+not end, and `all` does not build the page, while a call keeps failing. Ctrl+C stops it; finished changes stay in the AI cache.
+`llm.retries` (3) only limits the tracker requests.
 
 For each ticket, `src/enrich.py` gathers, and caches in the `inputs` section of `out/changelog.json`:
 

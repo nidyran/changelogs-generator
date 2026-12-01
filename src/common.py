@@ -86,6 +86,12 @@ def save(p, data, indent=None):
             time.sleep(0.5)
 
 
+def ticketless(data):
+    """The ticketless changes the page lists, whatever their type or release: AI cache key "commit:<first sha>" -> entry."""
+    versions = {r["v"] for r in data["releases"]}
+    return {"commit:" + e["c"][0]: e for e in data["entries"] if not e["k"] and not versions.isdisjoint([e["v"], *e["a"]])}
+
+
 def ai_coverage(releases, ai):
     """Which changelog tickets have an AI description: per release, the missing IDs in release order, unknown AI IDs."""
     ids, missing, per_release = set(), [], []

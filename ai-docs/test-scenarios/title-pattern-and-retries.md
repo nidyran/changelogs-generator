@@ -1,7 +1,7 @@
 # Title pattern and LLM retries (enrich)
 
-AI titles follow `<Keyword> <Module>: <what changed>`, the keyword from `llm.titleKeywords`; every LLM call is retried up
-to `llm.retries` (3) times on any failure. Logic: `title_ok`, `short_title`, `best_title`, `title_issues`, `complete` in `src/enrich.py`; render report in `src/render.py`; unit tests:
+AI titles follow `<Keyword> <Module>: <what changed>`, the keyword from `llm.titleKeywords`; every LLM call is retried
+until it succeeds, whatever the failure (`llm.retries` only limits the tracker requests). Logic: `title_ok`, `short_title`, `best_title`, `title_issues`, `complete`, `retry_after` in `src/enrich.py`; render report in `src/render.py`; unit tests:
 `tests/test_title_pattern.py`, `tests/test_complete_retries.py`.
 
 | Keyword | Use for |
@@ -35,10 +35,13 @@ to `llm.retries` (3) times on any failure. Logic: `title_ok`, `short_title`, `be
 | TP-05 | Keyword without module or text (`Fix: ...`, `Fix Lookups:`) | Pattern check | Rejected |
 | TP-06 | `llm.titleSystemPrompt` contains `{keywords}` | Start `enrich` | Placeholder replaced by every keyword and its meaning |
 | RT-01 | First call succeeds | `enrich <ID>` | One call, no retry |
-| RT-02 | HTTP 400, network error, safety verdict, then text | `enrich <ID>` | Retried 3 times, logged `<error>; retry n/3 in <s>s`; text stored |
-| RT-03 | Response not JSON, or without `choices` | `enrich <ID>` | Retried like any other failure |
-| RT-04 | 4 failures in a row | `enrich <ID>` | `LLM call failed after 3 retries: <last error>`; ticket logged as failed, other workers continue |
+| RT-02 | HTTP 400, network error, safety verdict, then text | `enrich <ID>` | Retried 3 times, logged with `--verbose` as `<error>; retry n in <s>s`; text stored |
+| RT-03 | Response not JSON, without `choices`, or cut off | `enrich <ID>` | Retried like any other failure |
+| RT-04 | 50 failures in a row (e.g. HTTP 429), then text | `enrich <ID>` | Retried until it succeeds, waiting 5 s, 10 s, 15 s... up to 60 s; text stored, nothing counted as failed |
 | RT-05 | HTTP 429 with `Retry-After: 30` | `enrich <ID>` | Next try after 30 s |
+| RT-06 | HTTP 429 with `Retry-After` as a date | `enrich <ID>` | Next try at that date; a past date or unreadable value gives the usual wait |
+| RT-07 | HTTP 429 with `Retry-After` over 1 hour | `enrich <ID>` | Next try after 1 hour |
+| RT-08 | LLM endpoint down | `all`, then Ctrl+C | `enrich` keeps retrying and `render` does not start; Ctrl+C stops the run once the requests under way end; finished changes are in the AI cache |
 
 ## LLM sampling settings
 

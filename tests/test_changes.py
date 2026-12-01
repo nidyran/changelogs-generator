@@ -276,6 +276,15 @@ class PipelineTest(unittest.TestCase):
             json.dump({"PTX-2": dict(title="Fix Login: reworded by the model", desc="Text from the model.",
                                      tags=list(CONFIG["llm"]["changeTags"])[:1])}, f)
         for step in ("extract", "build", "render"):
+            if step == "render":  # AI results of a ticketless chore, in a release that also has tickets
+                with open(os.path.join(cls.dir, "out", "changelog.json"), encoding="utf-8") as f:
+                    tidy = next(e for e in json.load(f)["entries"] if e["ti"] == "tidy the build")
+                cache = os.path.join(cls.dir, "out", "ai-data-cache.json")
+                with open(cache, encoding="utf-8") as f:
+                    ai = json.load(f)
+                ai["commit:" + tidy["c"][0]] = dict(title="Build Pipeline: ticketless title by the model", desc="Ticketless text from the model.")
+                with open(cache, "w", encoding="utf-8") as f:
+                    json.dump(ai, f)
             r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], env=run_env,
                                capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
@@ -355,7 +364,14 @@ console.log(JSON.stringify([a,b,snap()]));""")
         self.assertIn('class="tg"', a["h"])
         self.assertIn("Text from the model.", a["tips"])
         self.assertTrue(a["found"])
-        for text in ("reworded by the model", "Text from the model.", 'class="tg"', 'class="aib"'):
+        # the ticketless chore too
+        self.assertIn("ticketless title by the model", a["h"])
+        self.assertNotIn("Tidy the build", a["h"])
+        self.assertIn("was: tidy the build", a["tips"])
+        self.assertIn("Ticketless text from the model.", a["tips"])
+        self.assertIn("Tidy the build", b["h"])
+        for text in ("reworded by the model", "Text from the model.", "ticketless title by the model",
+                     "Ticketless text from the model.", 'class="tg"', 'class="aib"'):
             self.assertNotIn(text, b["h"] + b["tips"])
         self.assertRegex(b["h"], "(?i)original wording|ported with other words")
         self.assertFalse(b["found"])
@@ -369,6 +385,8 @@ console.log(JSON.stringify([a,b,snap()]));""")
         for r in data["releases"]:
             for t in r["tickets"]:
                 t["ti"] = t.pop("ti0", t["ti"])
+        for e in data["entries"]:
+            e["ti"] = e.pop("ti0", e["ti"])
         html = re.sub(r"const D=.*;\n", lambda m: "const D=" + json.dumps(data) + ";\n", self.html, count=1)
         self.assertTrue(self.run_page('console.log(JSON.stringify(get("ai").hidden));', html))
 
@@ -501,10 +519,10 @@ console.log(JSON.stringify(Object.fromEntries(D.releases.map(r=>[r.v,
                 hits = [x for x in page[v] if match(x)]
                 self.assertEqual([x["marked"] for x in hits], [marked], (v, page[v]))
             self.assertTrue([x for x in page[v] if x["ids"]], "each release also has tickets")
-        self.assertIn("tidy the build", [x["ti"] for x in page[DEV]])  # ticketless chore
+        self.assertIn("Build Pipeline: ticketless title by the model", [x["ti"] for x in page[DEV]])  # ticketless chore, AI title
         shown = {x["ti"] for xs in page.values() for x in xs}
         for e in self.doc["entries"]:
-            if not e["k"]:
+            if not e["k"] and e["ti"] != "tidy the build":
                 self.assertIn(e["ti"], shown)
 
 

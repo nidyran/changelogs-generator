@@ -11,7 +11,7 @@ A click on a version number or tag goes to the top of that version: its topmost 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
 | AIT-01 | AI cache with titles, descriptions and tags; `llm.replaceTitles` is `true` | `render`, open the page | `AI labels` is on; AI titles and tags show, descriptions are in the hover cards |
-| AIT-02 | Same | Click `AI labels` | Original ticket titles; no tag, `AI` badge or AI description; searching a word used only in AI titles or tags finds nothing |
+| AIT-02 | Same | Click `AI labels` | Original titles of tickets and ticketless changes; no tag, `AI` badge or AI description; searching a word used only in AI titles or tags finds nothing |
 | AIT-03 | AI labels off | Click it again | The page is the same as in AIT-01 |
 | AIT-04 | `llm.replaceTitles` is `false` | Switch off | Titles do not change; AI titles, descriptions and tags disappear |
 | AIT-05 | No AI text in the page | Open the page | The button is not shown |

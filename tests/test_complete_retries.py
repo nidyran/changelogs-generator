@@ -1,4 +1,4 @@
-import io, json, os, sys, unittest, urllib.error
+import contextlib, email.utils, http.client as http_client, io, json, os, sys, time, unittest, urllib.error
 from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 import enrich
@@ -8,17 +8,19 @@ def ok(text, model="m"):
     return io.BytesIO(json.dumps({"choices": [{"message": {"content": text}}], "model": model}).encode())
 
 
-def http(code):
-    return urllib.error.HTTPError("u", code, "err", {}, io.BytesIO(b"boom"))
+def http(code, **headers):
+    return urllib.error.HTTPError("u", code, "err", {k.replace("_", "-"): v for k, v in headers.items()}, io.BytesIO(b"boom"))
 
 
 class CompleteRetryTest(unittest.TestCase):
-    def call(self, outcomes):
+    def call(self, outcomes, stopped=False):
         def urlopen(req, timeout):
             o = outcomes.pop(0)
             if isinstance(o, BaseException): raise o
             return o
-        with mock.patch("urllib.request.urlopen", side_effect=urlopen) as u, mock.patch("time.sleep"):
+        self.waits = []
+        with mock.patch("urllib.request.urlopen", side_effect=urlopen) as u, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(enrich.STOP, "wait", side_effect=lambda s: self.waits.append(s) or stopped):
             try:
                 return enrich.complete("u", "m", "localhost:1/v1"), u.call_count
             except SystemExit as e:
@@ -35,11 +37,28 @@ class CompleteRetryTest(unittest.TestCase):
         r, n = self.call([io.BytesIO(b"not json"), io.BytesIO(b'{"choices": []}'), ok("Done")])
         self.assertEqual((r, n), (("Done", "m"), 3))
 
-    def test_gives_up_after_three_retries(self):
-        r, n = self.call([http(500)] * 4)
+    def test_retried_until_success(self):
+        """No limit; the wait grows by 5 s up to MAX_WAIT."""
+        r, n = self.call([http(429) for _ in range(50)] + [ok("Done")])
+        self.assertEqual((r, n), (("Done", "m"), 51))
+        self.assertEqual(self.waits[:3] + self.waits[-1:], [5, 10, 15, enrich.MAX_WAIT])
+
+    def test_reply_cut_off_is_retried(self):
+        r, n = self.call([http_client.IncompleteRead(b"{"), ok("Done")])
+        self.assertEqual((r, n), (("Done", "m"), 2))
+
+    def test_retry_after(self):
+        """Seconds or a date; a past date or an unreadable value gives the usual wait, a very long one is cut."""
+        date = email.utils.formatdate(time.time() + 100, usegmt=True)
+        r, _ = self.call([http(429, Retry_After=v) for v in ("30", date, "Wed, 21 Oct 2015 07:28:00 GMT", "soon", "999999999999")] + [ok("Done")])
+        self.assertEqual(r, ("Done", "m"))
+        self.assertTrue(95 <= self.waits[1] <= 101, self.waits)
+        self.assertEqual(self.waits[:1] + self.waits[2:], [30, 15, 20, enrich.MAX_RETRY_AFTER])
+
+    def test_stop_ends_the_retries(self):
+        r, n = self.call([http(429), ok("Done")], stopped=True)
         self.assertIsInstance(r, SystemExit)
-        self.assertEqual(n, 1 + enrich.RETRIES)
-        self.assertIn("after 3 retries", str(r))
+        self.assertEqual(n, 1)
 
 
 class LlmSettingsTest(unittest.TestCase):

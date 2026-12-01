@@ -77,7 +77,7 @@ class Tracker:
                     read = {k.split("-")[0] for k, v in self.cache.items() if not v.get("notFound")}
                 if not read or tid.split("-")[0] in read:
                     raise SystemExit(f"tracker.api refused the request ({e}): check the token in tracker.api.headers")
-                print(f"{tid}: refused ({e}); prefix never read, cached as not found", flush=True)
+                if VERBOSE: print(f"{tid}: refused ({e}); prefix never read, cached as not found", flush=True)
                 rec = dict(notFound=True, refused=True, at=datetime.datetime.now().isoformat(timespec="seconds"))
             with self.lock:
                 self.cache[tid] = rec

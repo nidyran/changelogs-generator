@@ -57,7 +57,7 @@ def parameters():
                   f"subjectMaxDays {dd.get('subjectMaxDays')}, subjectMinWords {dd.get('subjectMinWords')}"),
         ("tracker", f"{tk.get('name')} {(tk.get('api') or {}).get('url')} (workers {(tk.get('api') or {}).get('workers', 4)})" if tk else "none"),
         ("llm", f"model {llm.get('model')} at {llm.get('baseUrl')}, temperature {llm.get('temperature', DEFAULT_TEMPERATURE)}, "
-                f"maxTokens {llm.get('maxTokens', DEFAULT_MAX_TOKENS)}, workers {llm.get('workers', 5)}, retries {llm.get('retries', 3)}, "
+                f"maxTokens {llm.get('maxTokens', DEFAULT_MAX_TOKENS)}, workers {llm.get('workers', 5)}, retries until success (tracker: {llm.get('retries', 3)}), "
                 f"replaceTitles {llm.get('replaceTitles', False)}, key {key} {'set' if env.get(key) else 'not set'}"),
         ("paths", ", ".join(f"{k}={v}" for k, v in p.items())),
     ]
