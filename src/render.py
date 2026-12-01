@@ -69,4 +69,4 @@ if bad:
     log(f"AI short titles to redo: {len(bad)} over llm.titleMaxChars ({TITLE_MAX}) or off the '<Keyword> <Module>: <what changed>' pattern")
     for k in capped(bad):
         log(f"  {k}: {', '.join(bad[k])}" if k in bad else f"  {k}")
-    log("  redo them: python changelog.py enrich --force-titles " + " ".join(capped(bad, 15)) + " && python changelog.py render")
+    log("  redo them: remove their \"title\" from the AI cache, then python changelog.py enrich && python changelog.py render")

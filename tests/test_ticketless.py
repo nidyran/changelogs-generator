@@ -3,7 +3,6 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 import enrich
 from common import ticketless
-from enrich import wipe
 
 
 def entry(v, t, sha, *k, a=()):
@@ -58,52 +57,24 @@ class EnrichTicketlessTest(unittest.TestCase):
     def test_usual_prompts_with_a_merge_request_or_tracker_data(self):
         mr = dict(iid=1, title="MR", state="merged", description="")
         for mrs, trk in (([mr], None), ([], dict(name="N", desc="D"))):
-            _, prompts, _ = self.run_main({}, "A-1", mrs=mrs, trk=trk)
-            self.assertEqual([s for s, _ in prompts], [enrich.SYSTEM, enrich.TITLE_SYSTEM, enrich.TAGS_SYSTEM])
+            _, prompts, _ = self.run_main({}, mrs=mrs, trk=trk)
+            self.assertEqual([s for s, _ in prompts[:3]], [enrich.SYSTEM, enrich.TITLE_SYSTEM, enrich.TAGS_SYSTEM])
 
     def test_tags_already_cached(self):
         """A change that only had tags gets its description and title; its tags are kept."""
-        ai, prompts, _ = self.run_main({"commit:bbb": dict(tags=["api"])}, "commit:bbb")
-        self.assertEqual((ai["commit:bbb"]["desc"], ai["commit:bbb"]["tags"], len(prompts)), ("A description.", ["api"], 2))
+        ai, prompts, _ = self.run_main({"commit:bbb": dict(tags=["api"])})
+        self.assertEqual((ai["commit:bbb"]["desc"], ai["commit:bbb"]["tags"]), ("A description.", ["api"]))
 
     def test_complete_change_is_not_sent_again(self):
-        ai = {"commit:bbb": dict(desc="d", title="t", tags=["backend"])}
-        self.assertEqual(self.run_main(ai, "commit:bbb")[1], [])
-        self.assertEqual(len(self.run_main(ai, "commit:bbb", "--force")[1]), 3)
+        ai = {i: dict(desc="d", title="t", tags=["backend"]) for i in ("A-1", "commit:bbb", "commit:ccc", "commit:eee")}
+        self.assertEqual(self.run_main(ai)[1], [])
 
-    def old(self):
-        return {i: dict(desc="old", model="o", title="Old", titleModel="o", tags=["backend"], tagsModel="o") for i in ("A-1", "commit:bbb", "GONE-1")}
-
-    def test_force_wipes_the_cache(self):
-        """A full run wipes every entry first, also of changes no longer listed."""
-        seen = []
-        with mock.patch.object(enrich, "wipe", side_effect=lambda ai, *a: (wipe(ai, *a), seen.append(dict(ai)))):
-            ai, _, _ = self.run_main(self.old(), "--force")
-        self.assertEqual(seen, [{}])
-        self.assertEqual(list(ai), ["A-1", "commit:bbb", "commit:ccc", "commit:eee"])
-
-    def test_force_wipes_only_the_selected_changes(self):
-        for args in (["A-1"], ["--limit", "1"]):
-            ai, _, _ = self.run_main(self.old(), "--force", *args)
-            self.assertEqual((ai["A-1"]["desc"], ai["commit:bbb"], ai["GONE-1"]),
-                             ("A description.", self.old()["commit:bbb"], self.old()["GONE-1"]), args)
-
-    def test_failed_forced_change_keeps_no_old_text(self):
-        """So that the next run without --force does it."""
-        with mock.patch.object(enrich, "short_title", side_effect=RuntimeError("boom")):
-            ai, _, _ = self.run_main(self.old(), "--force", "A-1")
-        self.assertEqual((ai["A-1"]["desc"], "title" in ai["A-1"], "tags" in ai["A-1"]), ("A description.", False, False))
-
-    def test_nothing_wiped(self):
-        """Without --force, with --dry-run, with a bad llm.baseUrl; --no-titles and --no-tags keep what they skip."""
-        self.assertEqual(self.run_main(self.old(), "A-1")[0], self.old())
-        self.assertEqual(self.run_main(self.old(), "--force", "--dry-run")[0], self.old())
-        ai = self.old()
-        with self.assertRaises(SystemExit):
-            self.run_main(ai, "--force", "--base-url", "${NO_SUCH_VARIABLE}:1/v1")
-        self.assertEqual(ai, self.old())
-        rec = self.run_main(self.old(), "--force", "--no-titles", "--no-tags", "A-1")[0]["A-1"]
-        self.assertEqual((rec["desc"], rec["title"], rec["tags"]), ("A description.", "Old", ["backend"]))
+    def test_removed_flags_are_refused(self):
+        for flag in ("--force", "--force-titles", "--force-tags", "--no-titles", "--no-tags", "--dry-run", "--refresh-inputs", "A-1"):
+            with self.assertRaises(SystemExit, msg=flag), contextlib.redirect_stderr(io.StringIO()):
+                self.run_main({}, flag)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main({}, "--limit", "1")
 
     def test_log_shows_only_the_progress(self):
         """Between the two opening lines and the summary: done/total, one line per finished change; the details with --verbose."""
@@ -119,15 +90,9 @@ class EnrichTicketlessTest(unittest.TestCase):
     def test_failed_change_is_not_counted_as_done(self):
         """Its error is in the summary."""
         with mock.patch.object(enrich, "short_title", side_effect=SystemExit("no base URL")):
-            self.run_main({}, "commit:bbb")
+            self.run_main({i: dict(desc="d", title="t", tags=["backend"]) for i in ("A-1", "commit:ccc", "commit:eee")})
         self.assertEqual(len(self.out.getvalue().splitlines()), 3)
         self.assertIn("1 failed (first: commit:bbb: no base URL)", self.out.getvalue())
-
-    def test_dry_run_shows_the_prompts(self):
-        self.run_main({}, "commit:bbb", "--dry-run")
-        self.assertIn("commit:bbb: 0 MR", self.out.getvalue())
-        self.assertIn("--- title prompt", self.out.getvalue())
-        self.assertNotIn("1/1", self.out.getvalue())
 
     def test_ctrl_c_stops_the_run(self):
         """Ctrl+C ends the waits between retries, so that no worker keeps the run alive."""

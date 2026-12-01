@@ -30,8 +30,7 @@ ClickUp example (`config.local.json`):
 | TRK-09 | Tracker unreachable | `tracker` | Each ticket retried `llm.retries` times, then `<ID>: tracker request failed after N retries: …`; nothing cached for it; exit 1. In `enrich` the ticket is still sent to the LLM without tracker data (`<ID>: no tracker data, written from MRs and commits: …` with `--verbose`), not counted as failed |
 | TRK-10 | ID with an exempt prefix (`ORA-`) or a ticketless change (`commit:<sha>`) | `tracker`, `enrich` | Never fetched; enrich prompts have no tracker part |
 | TRK-11 | No `tracker.api` in the config | `tracker` | `no tracker.api in the config: no tracker data to load`; enrich runs as before |
-| TRK-12 | Ticket cached with a name and description | `enrich --dry-run <ID>` | The description, title and tags prompts each contain `ClickUp ticket: <name>` and the description on the next line (`(no description)` when empty), plus the commit messages and MRs |
 | TRK-13 | Ticket with no MR and no commit messages but tracker data | `enrich <ID>` | Not skipped: the LLM writes the text from the tracker data |
-| TRK-14 | AI text written before tracker data existed | `enrich --force` (or `all --force`) | Descriptions, titles and tags are written again with the tracker data |
+| TRK-14 | AI text written before tracker data existed | Remove its AI cache entries, then `enrich` (or `all`) | Descriptions, titles and tags are written again with the tracker data |
 | TRK-15 | `paths.trackerCache` not set | `tracker` | The cache is `out/tracker-data-cache.json` |
 | TRK-16 | Ticket the tracker refuses (HTTP 401 for a read prefix, e.g. no access to the Space) | `enrich <ID>` or `all` | `<ID>: no tracker data, written from MRs and commits: …` with `--verbose`; description, title and tags written by the LLM from MRs and commits; not counted as failed; the ticket is rendered with its AI text |

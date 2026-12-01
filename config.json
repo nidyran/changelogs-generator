@@ -155,6 +155,7 @@
       "infrastructure": "build, packaging, CI/CD, deployment, dependencies and configuration"
     },
     "maxTags": 3,
+    "tags": true,
     "tagsSystemPrompt": "You classify one release-note entry of a software product by the components it changes. Read the title, the issue-tracker ticket, the commit messages and the merge requests, and pick the components the change touches, most affected first, from this list:\n{tags}\nPrefer the most specific components. Use a general component (such as backend) only when no specific one fits, or when the change also alters it substantially.\nReply with the component names only, exactly as written above, separated by commas, on one line (at most {max}). No other text.",
     "retries": 3
   }

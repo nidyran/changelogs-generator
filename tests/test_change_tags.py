@@ -86,5 +86,16 @@ class ChangeTagsTest(FixedTags):
         self.assertEqual((tags, len(calls)), ([], 2))
 
 
+class SwitchesTest(unittest.TestCase):
+    def test_tags_on_by_default(self):
+        self.assertEqual(enrich.configured_tags({"changeTags": TAGS}), TAGS)
+
+    def test_tags_off(self):
+        self.assertEqual(enrich.configured_tags({"changeTags": TAGS, "tags": False}), {})
+
+    def test_no_change_tags(self):
+        self.assertEqual(enrich.configured_tags({}), {})
+
+
 if __name__ == "__main__":
     unittest.main()

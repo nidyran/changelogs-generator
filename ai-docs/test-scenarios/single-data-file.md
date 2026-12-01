@@ -20,7 +20,6 @@ Logic: `load_doc` / `update_doc` / `cache_path` / `load_cache` / `save_cache` in
 | DATA-02 | File with `git` and `inputs`; cache file | Run `build` | `meta`, `releases`, `entries`, `review`, `sources` replaced; `git`, `inputs` and the cache unchanged |
 | DATA-03 | File with build sections; cache file | Run `extract` | `git` replaced; build sections and the cache unchanged |
 | DATA-04 | File with build sections | `enrich <ID>` | `<ID>` added to `out/ai-data-cache.json` and `inputs[<ID>]` to the data file after the ticket; other sections unchanged |
-| DATA-05 | File with build sections | `enrich --dry-run <ID>` | `inputs[<ID>]` stored; cache unchanged |
 | DATA-06 | Enrich stopped mid-run | Inspect both files | Every change finished before the stop is in `out/ai-data-cache.json`; both files are valid JSON (atomic save) |
 | DATA-07 | File without `releases` | Run `enrich` or `render` | Exits with `no releases in out/changelog.json: run build first` |
 | DATA-08 | File with all sections; cache file | Run `render` | `out/changelog.json` and `out/ai-data-cache.json` unchanged; HTML has the page data without `git` and `inputs`, AI text from the cache |

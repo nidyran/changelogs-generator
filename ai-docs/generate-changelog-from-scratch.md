@@ -101,14 +101,12 @@ variable named in `tracker.api.headers`), cached in `paths.trackerCache`, and se
 and merge requests. `python changelog.py --config <cfg> tracker` loads them all first (scenarios: `test-scenarios/tracker-data.md`).
 
 ```bash
-python changelog.py --config <cfg> enrich --dry-run <ID>   # check one prompt, no LLM call
-python changelog.py --config <cfg> enrich --limit 20       # test batch
 python changelog.py --config <cfg> enrich                  # every ticket and ticketless change with something missing
 ```
 
 - **per ticket**, then **per ticketless change** of any type or release (key `commit:<sha>`, its first commit): same description, short title and tags, from that commit's message only, no MR or tracker lookup (scenarios: `test-scenarios/ticketless-changes.md`)
 - **commit-only prompts**: a change, with or without a ticket, that has no MR and no tracker data uses `llm.commitOnlySystemPrompt` for its description, and `llm.commitOnlyRule` is added to its title and tags prompts, so the LLM does not make up causes, benefits or upgrade advice
-- **title**: a second LLM call (`llm.titleSystemPrompt`) writes a title following `<Keyword> <Module>: <what changed>`, the keyword being one of `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Configure, Migrate, Refactor, Remove, Revert, Document, Test, Build; the list replaces `{keywords}` in the prompt). Its inputs are the commit-based title, the type, the commit messages, the MR titles and the description. A title over `llm.titleMaxChars` (110) or not following the pattern is asked for once more; the better answer is kept: on the pattern first, then within the limit, then (both over it) the shorter one; otherwise the rewrite. `render` lists the stored titles still over the limit or off the pattern, with the `enrich --force-titles <IDs>` command that redoes only those. The answer is cleaned (first line only, no quotes, markdown, `Title:` prefix, ticket IDs or trailing period) and stored as `title`, `titleModel`, `titleAt` beside `desc`
+- **title**: a second LLM call (`llm.titleSystemPrompt`) writes a title following `<Keyword> <Module>: <what changed>`, the keyword being one of `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Configure, Migrate, Refactor, Remove, Revert, Document, Test, Build; the list replaces `{keywords}` in the prompt). Its inputs are the commit-based title, the type, the commit messages, the MR titles and the description. A title over `llm.titleMaxChars` (110) or not following the pattern is asked for once more; the better answer is kept: on the pattern first, then within the limit, then (both over it) the shorter one; otherwise the rewrite. `render` lists the stored titles still over the limit or off the pattern, to redo by removing their `title` from the AI cache and running `enrich` again. The answer is cleaned (first line only, no quotes, markdown, `Title:` prefix, ticket IDs or trailing period) and stored as `title`, `titleModel`, `titleAt` beside `desc`
 - **retries**: every LLM call is retried until it succeeds, with no limit, on any failure (rate limit or other HTTP error, network error or timeout, malformed response, invalid reply), waiting `Retry-After` (at most 1 hour) or 5 s, 10 s, 15 s... up to 60 s. The run does not end, and the page is not built, while a call keeps failing; Ctrl+C stops it. `llm.retries` (3) only limits the tracker requests
 - a ticket is to do when it lacks a description or a title: tickets already described only get the title call
 - the log shows one `done/total` line per finished change; retries, skipped changes and errors are listed only with `--verbose`, but the summary gives the first error
@@ -116,7 +114,7 @@ python changelog.py --config <cfg> enrich                  # every ticket and ti
 - inputs, cached in the `inputs` section: the merge requests mentioning the ID (`glab mr list --search`) and the full commit messages
 - 5 parallel LLM calls (`--workers N` / `llm.workers`); each description is saved as soon as it is written
 - tickets with no MR and no commit message are skipped
-- `--force` wipes the previous AI text first (the whole cache, or only the given IDs / `--limit` changes), then redoes descriptions, titles and tags; after a stopped run, go on without it; `--force-titles` redoes the titles only, `--no-titles` writes descriptions only, `--refresh-inputs` ignores the cache
+- options: `--model`, `--base-url`, `--workers`, `--temperature`, `--max-tokens` only; to redo AI text, remove its entries from the AI cache and run `enrich` again
 - sends MR text and commit messages to the LLM endpoint
 
 ## 6. Render: -> `out/changelog.json`, `out/changelog.html`

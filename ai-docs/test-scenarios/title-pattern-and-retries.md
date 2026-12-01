@@ -23,14 +23,14 @@ until it succeeds, whatever the failure (`llm.retries` only limits the tracker r
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
-| TP-01 | LLM answers `Fix Lookups: saving works` | `enrich <ID> --force-titles` | Title stored after one call |
-| TP-02 | LLM answers off pattern, then on pattern | `enrich <ID> --force-titles` | Second call says `does not follow`; the on-pattern title is stored |
-| TP-03 | LLM answers off pattern twice | `enrich <ID> --force-titles` | Second answer stored (both off pattern) |
-| TP-04 | First answer on pattern but over 110 characters, second off pattern | `enrich <ID> --force-titles` | First answer kept |
-| TP-07 | Both answers on pattern and over 110 characters | `enrich <ID> --force-titles` | Second call says `too long`; the shorter answer is stored |
-| TP-08 | First answer on pattern and too long, rewrite on pattern and within the limit | `enrich <ID> --force-titles` | Rewrite stored |
-| TP-09 | First answer off pattern, rewrite empty | `enrich <ID> --force-titles` | First answer stored |
-| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. ABC-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`ABC-1711: 146 chars`, `off pattern`) and `redo them: python changelog.py enrich --force-titles <IDs> && python changelog.py render` |
+| TP-01 | LLM answers `Fix Lookups: saving works` | `enrich` (ticket without a title) | Title stored after one call |
+| TP-02 | LLM answers off pattern, then on pattern | `enrich` (ticket without a title) | Second call says `does not follow`; the on-pattern title is stored |
+| TP-03 | LLM answers off pattern twice | `enrich` (ticket without a title) | Second answer stored (both off pattern) |
+| TP-04 | First answer on pattern but over 110 characters, second off pattern | `enrich` (ticket without a title) | First answer kept |
+| TP-07 | Both answers on pattern and over 110 characters | `enrich` (ticket without a title) | Second call says `too long`; the shorter answer is stored |
+| TP-08 | First answer on pattern and too long, rewrite on pattern and within the limit | `enrich` (ticket without a title) | Rewrite stored |
+| TP-09 | First answer off pattern, rewrite empty | `enrich` (ticket without a title) | First answer stored |
+| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. ABC-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`ABC-1711: 146 chars`, `off pattern`) and `redo them: remove their "title" from the AI cache, then python changelog.py enrich && python changelog.py render` |
 | TP-11 | Every stored title fine | `render` | No `AI short titles to redo` lines |
 | TP-05 | Keyword without module or text (`Fix: ...`, `Fix Lookups:`) | Pattern check | Rejected |
 | TP-06 | `llm.titleSystemPrompt` contains `{keywords}` | Start `enrich` | Placeholder replaced by every keyword and its meaning |

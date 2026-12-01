@@ -25,9 +25,9 @@ class RunAllTest(unittest.TestCase):
         self.assertIn("== [5/5] render", out)
 
     def test_all_args_go_to_enrich(self):
-        rc, ran, out = self.run_cli("all", "--workers", "30", "--force-tags")
+        rc, ran, out = self.run_cli("all", "--workers", "30", "--model", "m")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(dict(ran), {"extract": "[]", "build": "[]", "tracker": "[]", "enrich": "['--workers', '30', '--force-tags']", "render": "[]"})
+        self.assertEqual(dict(ran), {"extract": "[]", "build": "[]", "tracker": "[]", "enrich": "['--workers', '30', '--model', 'm']", "render": "[]"})
 
     def test_no_enrich(self):
         rc, ran, out = self.run_cli("all", "--no-enrich")
@@ -48,8 +48,8 @@ class RunAllTest(unittest.TestCase):
         self.assertIn("== tracker data incomplete: going on", out)
 
     def test_single_step_keeps_its_args(self):
-        _, ran, out = self.run_cli("enrich", "--limit", "5")  # exit code not checked: the stale-page check after it needs src/common.py
-        self.assertEqual(ran, [("enrich", "['--limit', '5']")], out)
+        _, ran, out = self.run_cli("enrich", "--workers", "5")  # exit code not checked: the stale-page check after it needs src/common.py
+        self.assertEqual(ran, [("enrich", "['--workers', '5']")], out)
 
 
 if __name__ == "__main__":
