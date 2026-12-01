@@ -39,6 +39,27 @@ console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage(
         self.assertEqual(none, "")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_line_start_box(self):
+        """The bottom of a line's column says where the line starts, from its oldest release."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"function lineStart[\s\S]*?(?=\nconst CLOSED)", html).group(0)
+        js = src + """
+const esc=s=>String(s),vlink=v=>v,ms=d=>Date.parse(d+"T00:00:00Z"),lineageTip=r=>"tip "+r.frm;
+const rs=[{v:"1.4.0",line:"1.4.x",date:"2026-09-01",un:true,frm:"1.3.2",fk:{sha:"11fe4c1aaa",date:"2026-05-01",behind:86}},
+ {v:"1.3.1",line:"1.3.x",date:"2026-03-01",frm:"1.3.0",fk:{sha:"abc",date:"2026-02-20",behind:0}},
+ {v:"1.3.0",line:"1.3.x",date:"2026-01-10",frm:"1.2.1",fk:{sha:"9f8e7d6c5b",date:"2026-01-02",behind:3}},
+ {v:"qa",line:"qa",date:"2026-09-02",un:true,frm:"1.3.2"},{v:"x",line:"x",date:"2026-01-01"}];
+console.log(JSON.stringify(["1.4.x","1.3.x","qa","x","none"].map(l=>lineStart(l,rs))));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        dev, sup, qa, no_frm, none = json.loads(r.stdout)
+        self.assertIn("line starts here", dev)
+        self.assertIn("<b>1.4.x</b> forked at <code>11fe4c1</code> (2026-05-01) from the history of <b>1.3.2</b>", dev)
+        self.assertIn("<b>1.3.x</b> forked at <code>9f8e7d6</code> (2026-01-02) from the history of <b>1.2.1</b>", sup)  # oldest release of the line
+        self.assertIn("<b>qa</b> started from <b>1.3.2</b></div>", qa)  # no lineage: no date
+        self.assertEqual((no_frm, none), ("", ""))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_active_unreleased_card_on_top(self):
         """In the columns view an unreleased card of an active line heads its column at the newest date; a closed line's does not."""
         html = open(TEMPLATE, encoding="utf-8").read()

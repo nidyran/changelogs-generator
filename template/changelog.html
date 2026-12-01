@@ -109,6 +109,9 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .tip .tcm{color:var(--mut);margin:2px 0}.tip .tau{color:var(--fg)}.tip .tcm a{display:inline-block;margin-right:6px;font-family:ui-monospace,monospace}.tip .mut{color:var(--mut)}
 .ch.closed{color:var(--mut)}.eos{margin-left:8px;font-size:10px;font-weight:600;color:var(--fix);border:1px solid var(--fix);border-radius:10px;padding:0 6px;vertical-align:middle}
 .rail.closed{border-left-style:dotted;opacity:.6}
+.lstart{align-self:start;margin:0 0 18px 22px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--mut);font-size:12px;line-height:1.45}
+.lstart .lsl{display:block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--acc)}
+.lstart b{color:var(--acc);font-weight:600}.lstart code{font-family:ui-monospace,Consolas,monospace;font-size:11px}
 .rail.closed::before{content:"";display:block;width:14px;margin-left:-8px;border-top:3px solid var(--fix)}
 </style>
 </head>
@@ -214,6 +217,12 @@ function lineageTip(r){const f=r.fk;
   f.behind?`Not included: ${f.missing.length?f.missing.join(", ")+", ":""}${plural(f.behind,"commit")} of ${r.frm} (their fixes show here only if ported)`:""].filter(Boolean).join("\n")}
 function lineage(r){const f=r.fk;if(!f)return "";
  return `<div class="lin" title="${esc(lineageTip(r))}">`+(f.behind?`Started at <code>${esc(f.sha.slice(0,7))}</code> (${esc(f.date)}) on the history of <b>${vlink(r.frm)}</b>`:`Started from <b>${vlink(r.frm)}</b>`)+`</div>`}
+// bottom of a line's column: where the line starts (its oldest release: the tag, branch or stream it was cut from)
+function lineStart(l,rs){const r=rs.filter(x=>x.line===l).sort((a,b)=>ms(a.date)-ms(b.date)||(a.un?1:0)-(b.un?1:0))[0];
+ if(!r||!r.frm)return "";const f=r.fk;
+ return `<div class="lstart" title="${esc(f?lineageTip(r):`Starts from ${r.frm}`)}"><span class="lsl">&#9650; line starts here</span><b>${esc(l)}</b> `
+  +(f&&f.behind?`forked at <code>${esc(f.sha.slice(0,7))}</code> (${esc(f.date)}) from the history of <b>${vlink(r.frm)}</b>`
+   :`started from <b>${vlink(r.frm)}</b>${f?` (${esc(f.date)})`:""}`)+`</div>`}
 const CLOSED=(D.meta&&D.meta.closedLines)||{};
 D.releases.forEach(r=>{if(r.un&&CLOSED[r.line])r.snap="Never released (line closed)"});
 // topics (config "topics": name -> regex, first match wins, case-insensitive); a change matching none is "Other"
@@ -330,7 +339,8 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
  const N=rowN;let h="";
  cols.forEach(l=>{const tg=D.releases.filter(r=>r.line===l&&!r.un).sort((a,b)=>ms(a.date)-ms(b.date));
   h+=`<div class="ch${CLOSED[l]?" closed":""}" id="h-${esc(l)}" style="grid-column:${ci(l)};grid-row:1"${CLOSED[l]?` title="${esc(CLOSED[l])}"`:""}>${esc(l)}${CLOSED[l]?`<span class="eos">closed · end of support</span>`:""}<small>${tg.length?`${tg.length} tags · ${esc(tg[0].date.slice(0,7))} → ${esc(tg.at(-1).date.slice(0,7))}`:"not tagged yet"}</small></div>`;
-  h+=`<div class="rail${CLOSED[l]?" closed":""}" style="grid-column:${ci(l)};grid-row:2/${N}"></div>`});
+  h+=`<div class="rail${CLOSED[l]?" closed":""}" style="grid-column:${ci(l)};grid-row:2/${N}"></div>`;
+  h+=lineStart(l,D.releases).replace('class="lstart"',`class="lstart" style="grid-column:${ci(l)};grid-row:${N}"`)});
  h+=`<div class="ruler" style="grid-column:1;grid-row:2/${N}"></div>`;
  const MO=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
  let lastD="",lastM="",lastY="";rows.forEach((k,ix)=>{const d=k;if(d===lastD)return;lastD=d;const m=d.slice(0,7),y=d.slice(0,4);
