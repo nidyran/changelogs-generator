@@ -68,7 +68,7 @@
       "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:sync changes with develop|merge conflicts|rebase (?:issues|regression))$",
       "^(?!.*\\b(?:ptfm|shwrt)[-_ ]?\\d)(?:\\w+(?:\\s*\\([^)]*\\))?!?\\s*:\\s*|\\[(?:fix|add|update)\\]\\s*)?(?:release:? (?:(?:corporate|retail|platform) )?v?\\d+(?:\\.\\d+)+(?:[-.]\\w+)*)$"
     ],
-    "ticketRegex": "\\b([A-Z][A-Z0-9]+-\\d+)\\b",
+    "ticketPatterns": [],
     "subjectMinWords": 3,
     "subjectMaxDays": 120,
     "commitTypes": {

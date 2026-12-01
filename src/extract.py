@@ -2,7 +2,7 @@
 import subprocess, re, json, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import config, log, update_doc
-from changes import Changes, excluder
+from changes import Changes, Tickets, excluder
 import time
 
 CFG = config()
@@ -38,7 +38,10 @@ ranges.append(dict(version=dv["version"], line=dv["line"], frm=dv["from"], to=dv
 log(f"{len(ranges)} ranges: {len(tags)} releases, {len(VC['supportBranches'])} support branches, develop ({dv['ref']})")
 
 excluded_by = excluder(DD)
-TICKET = re.compile(DD["ticketRegex"])
+try:
+    TICKET = Tickets(DD.get("ticketPatterns"))
+except ValueError as e:
+    sys.exit(str(e))
 CC = re.compile(r"^(\w+)(\([^)]*\))?(!)?:\s*(.*)$")
 TYPEMAP = DD["commitTypes"]
 

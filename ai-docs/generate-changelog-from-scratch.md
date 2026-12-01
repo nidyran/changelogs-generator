@@ -30,7 +30,7 @@ paths in it are relative to the config file's folder) and set:
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
 | `versions.closedLines` | lines no longer supported, with the message shown |
-| `dedup.ticketRegex` | ticket IDs of the repository (default: any `ABC-123`) |
+| `dedup.ticketPatterns` | required list of regexes matching the ticket IDs of the repository, at most one capture group each (the ID; none = the whole match). No default: `extract` stops when it is missing or empty, so look-alikes such as `SHA-256` or `SL-16` are never tickets |
 | `dedup.excludePatterns` | list of regexes searched in the commit subject (case ignored): a commit matching one is left out; an empty list keeps everything |
 | `dedup.subjectMinWords`, `dedup.subjectMaxDays` | limits for grouping commits by message (section 3) |
 | `dedup.commitTypes` | conventional-commit type map |
@@ -54,7 +54,7 @@ python changelog.py --config <cfg> extract
    - develop: from `versions.develop.from` to `versions.develop.ref` (unreleased)
    - merge commits are excluded (`--no-merges`)
 2. **Exclusions**: commits whose subject matches one of `dedup.excludePatterns` (release commits, version bumps and starts, `Merge branch` subjects, rebases and conflict fixes, `ci:` commits, test, sonar and docs commits, review replies, cleanup of unused code, messages without details such as `fix` or `enhancement`, patch and test releases) are left out, and each pattern's subjects are logged. The last nine patterns keep any subject that names a PTFM or SHWRT ticket; the docs and test patterns also keep mixed messages (for example `docs: ... feat: ...`). Nothing else is filtered: not by ticket, type or title length.
-3. **Tickets**: IDs matching `dedup.ticketRegex` in the commit **subject** (the body is not read).
+3. **Tickets**: IDs matching one of `dedup.ticketPatterns` in the commit **subject** (the body is not read).
 4. **Type**: from the conventional-commit prefix (`feat`, `fix`, ...; `!` or `BREAKING` -> breaking), else from the first verb.
 5. **Authors**: every commit's author (`%aN`/`%aE`, so the repository's `.mailmap` applies) is added to its change's `authors` as a key (lower-case email, else the name), one per email, first-seen order. `people[key]` in `git.json` keeps the email and every name written with it, with commit counts.
 6. **Deduplication into changes** (released ranges are processed first, oldest first), a commit joins an existing change when it shares:

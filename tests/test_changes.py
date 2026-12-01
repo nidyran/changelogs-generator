@@ -1,9 +1,10 @@
 import json, os, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from changes import Changes, excluder, DAY
+from changes import Changes, Tickets, excluder, DAY
 
-TICKET = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
+PATTERN = r"\b((?:PTX|SHW)-\d+)\b"
+TICKET = Tickets([PATTERN])
 with open(os.path.join(ROOT, "config.json"), encoding="utf-8") as _f:
     CONFIG = json.load(_f)
 DEV = "1.1.0 (unreleased)"
@@ -115,6 +116,29 @@ class ExcludeTest(unittest.TestCase):
         self.assertIsNone(excluder({})("chore: release 1.0.0"))
 
 
+class TicketsTest(unittest.TestCase):
+    def test_only_the_projects_own_prefixes_are_tickets(self):
+        t = Tickets([r"\b((?:PTFM|SHWRT)-\d+)\b"])
+        self.assertEqual(t.findall("fix(PTFM-12): SHA-256 and SL-16 for SHWRT-3, PTFM-12 again"), ["PTFM-12", "SHWRT-3", "PTFM-12"])
+        self.assertEqual(t.findall("feat: ECDSA P-256, ORA-02264 and SPTFM-3470"), [])
+
+    def test_several_patterns_and_a_pattern_without_a_group(self):
+        t = Tickets([r"(?<=\bCU-)[a-z0-9]+\b", r"\b(BKR-\d+)\b"])
+        self.assertEqual(t.findall("CU-869fmwng2 fix BKR-7"), ["869fmwng2", "BKR-7"])
+        self.assertEqual(t.sub("", "CU-869fmwng2 fix BKR-7").split(), ["CU-", "fix"])
+
+    def test_patterns_are_required_and_checked(self):
+        for bad in (None, [], [""], "PTFM-1", [r"(a)(b)"]):
+            with self.assertRaises(ValueError, msg=bad):
+                Tickets(bad)
+        with self.assertRaisesRegex(ValueError, "dedup.ticketPatterns"):
+            Tickets([])
+
+    def test_generic_config_has_no_default_pattern(self):
+        self.assertEqual(CONFIG["dedup"]["ticketPatterns"], [])
+        self.assertNotIn("ticketRegex", CONFIG["dedup"])
+
+
 class GroupingTest(unittest.TestCase):
     def setUp(self):
         self.c = Changes(TICKET, 3, 120)
@@ -224,6 +248,7 @@ class PipelineTest(unittest.TestCase):
 
         cfg = json.loads(json.dumps(CONFIG))
         cfg.update(repo=repo, title="T")
+        cfg["dedup"]["ticketPatterns"] = [PATTERN]
         cfg["paths"]["template"] = os.path.join(ROOT, "template", "changelog.html")
         cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", firstFrom="0.9", closedLines={},
                                supportBranches=[dict(line="1.0", branch="support/1.0.x")],

@@ -16,6 +16,31 @@ def excluder(dedup):
     return lambda subject: next((p for p, rx in pats if rx.search(subject.strip())), None)
 
 
+class Tickets:
+    """The ticket IDs of one repository, from dedup.ticketPatterns: a list of regexes, each with at most one capture
+    group (the ID; without a group, the whole match). There is no default: every project names its own trackers, so a
+    look-alike (SHA-256, SL-16) is never taken for a ticket. Same findall / sub as a compiled regex."""
+
+    def __init__(self, patterns):
+        if not isinstance(patterns, (list, tuple)) or not patterns or not all(isinstance(p, str) and p for p in patterns):
+            raise ValueError("dedup.ticketPatterns must list at least one regex matching the ticket IDs of the repository "
+                             "(one capture group = the ID)")
+        self.rxs = []
+        for p in patterns:
+            rx = re.compile(p)
+            if rx.groups > 1:
+                raise ValueError(f"dedup.ticketPatterns: {p!r} has {rx.groups} capture groups, at most one (the ticket ID) is allowed")
+            self.rxs.append(rx)
+
+    def findall(self, text):
+        return [m.group(1) if rx.groups else m.group(0) for rx in self.rxs for m in rx.finditer(text)]
+
+    def sub(self, repl, text):
+        for rx in self.rxs:
+            text = rx.sub(repl, text)
+        return text
+
+
 def norm(subject, ticket_re):
     """The commit message used for matching: no conventional-commit prefix, ticket IDs, case or punctuation."""
     s = re.sub(r"^\w+(\([^)]*\))?!?:\s*", "", subject)

@@ -41,7 +41,7 @@ OpenAI-compatible LLM endpoint. Tracker access is not needed.
    - `topics`: topic name -> regex (case-insensitive, first match wins) grouping the changes of each release; the rest is "Other"
    - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts
    - `versions.supportBranches`, `versions.develop`, `versions.closedLines`: maintained lines and the unreleased develop version
-   - `dedup.ticketRegex` matching the repository's ticket IDs, and `dedup.excludePatterns`: the only commits left out (commit types follow conventional commits)
+   - `dedup.ticketPatterns`, the list of regexes matching the repository's ticket IDs (required, no default: each project names its own trackers), and `dedup.excludePatterns`: the only commits left out (commit types follow conventional commits)
    - `llm.*`: endpoint, model, API-key env variable, `workers`, the prompts (name your product in them) and `changeTags`
 3. `python changelog.py --config <cfg> extract`: tags, support branches and develop -> the `git` section of `paths.data`.
 4. `python changelog.py --config <cfg> build`: -> the `meta`, `releases`, `entries`, `review` sections. `paths.trackerNotes` (release-note
@@ -72,7 +72,7 @@ LLM about new tickets).
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
-| `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), ticket regex, commit type map, subject-match limits |
+| `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), `ticketPatterns` (required list of ticket regexes), commit type map, subject-match limits |
 | `authors.aliases` | display name for a git author name or email, e.g. `"=": "Bilel Gharbi"`; build warns about names that are not a full name (`authors.validNameRegex`) |
 | `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional; `paths.aiCache`, the AI results, defaults to `out/ai-data-cache.json`; `paths.trackerCache`, the tracker ticket data, defaults to `out/tracker-data-cache.json`) |
 | `tracker.api` | optional: read each ticket's name and description from the tracker's REST API for the LLM: `url` (`{id}`), `headers` (`${VAR}` from the environment, e.g. the token), `name` and `desc` (dotted JSON paths), `workers` (4) |

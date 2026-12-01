@@ -31,6 +31,9 @@ Only commit metadata and ancestry are used; no patch or diff is read. Logic: `sr
 | GRP-04 | Same message, different tickets | `extract` | Two changes |
 | GRP-05 | A ticketless commit, then the same message with a ticket | `extract` | One change, with that ticket |
 | GRP-06 | A change with ticket `PTX-1`, then a commit naming `PTX-1` and `PTX-2` | `extract` | One change listing both tickets; a later commit naming only `PTX-2` joins it |
+| GRP-07 | `ticketPatterns` `["\b((?:PTFM|SHWRT)-\d+)\b"]`, subjects `fix(PTFM-12): SHA-256 and SL-16 for SHWRT-3`, `feat: ECDSA P-256, ORA-02264, SPTFM-3470` | `extract` | Tickets `PTFM-12` and `SHWRT-3` only; the look-alikes are not tickets |
+| GRP-08 | Several patterns: `(?<=\bCU-)[a-z0-9]+\b` (no group) and `\b(BKR-\d+)\b` | `extract` | `CU-869fmwng2` gives the ID `869fmwng2` (the whole match), `BKR-7` gives `BKR-7` (the group) |
+| GRP-09 | `ticketPatterns` missing, empty, not a list, an empty string, or a pattern with two capture groups | `extract` | Stops at once with a message naming `dedup.ticketPatterns`; nothing is written |
 | BP-01 | A develop commit cherry-picked to a support branch (ticketless, long or one-word message) | `extract`, `build`, `render` | `bp` is `{"<support version>": ["<develop version>"]}`; the badge shows on the support version only and its tooltip names the develop version |
 | BP-02 | Separate commits with the same ticket and different messages on the two lines | Same | Marked as in BP-01 |
 | BP-03 | A commit made before the support branch was created, with a follow-up for the same ticket on develop | Same | Not marked |
