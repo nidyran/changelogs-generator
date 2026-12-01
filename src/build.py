@@ -118,7 +118,7 @@ for r in g["ranges"]:
         x["u"] = x["u"] or URL(x["id"])
     rel.append(dict(snap=snapshot(r) if r["unreleased"] else None, v=r["version"], line=r["line"], date=r["date"], un=r["unreleased"],
                     hf=r["hotfix"], frm=r["frm"], to=r["to"], fk=lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], excluded),
-                    n=dict(cnt), tickets=list(cu.values())))
+                    n=dict(cnt), st=(g.get("stats") or {}).get(r["version"]), tickets=list(cu.values())))
     fk = rel[-1]["fk"] or {}
     log(f"  {r['version']:<22} {len(es):>4} changes, {len(cu):>4} tickets" + (f"  snapshot {rel[-1]['snap']}" if r["unreleased"] else "")
         + (f"  forked {fk['sha'][:7]} ({fk['base']} +{fk['after']}), {fk['behind']} commits of {r['frm']} not included" if fk.get("behind") else ""))

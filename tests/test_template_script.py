@@ -27,16 +27,22 @@ class TemplateScriptTest(unittest.TestCase):
 const esc=s=>String(s),vlink=v=>v;
 const fork={v:"4.4.0",frm:"4.3.12",to:"4.4.0",fk:{sha:"55d2c0721c",date:"2026-05-15",base:"4.3.3",after:356,ahead:76,behind:99,missing:["4.3.4 – 4.3.12"]}};
 const anc={v:"4.3.12",frm:"4.3.11",to:"4.3.12",fk:{sha:"4e61d0b07e",date:"2026-09-17",base:"4.3.11",after:0,ahead:42,behind:0,missing:[]}};
-console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage({v:"x"})]));"""
+const big={v:"4.2.3",frm:"4.2.2",to:"4.2.3",st:{new:88,dup:7717,excluded:8468},fk:{sha:"1aaaa39212",date:"2024-05-24",base:"4.2.2",after:0,ahead:16273,behind:0,missing:[]}};
+const small={...big,st:{new:80,dup:10,excluded:10},fk:{...big.fk,ahead:100}};
+console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage({v:"x"}),lineage(big),lineage(small)]));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
-        line, tip, anc, none = json.loads(r.stdout)
-        self.assertIn("Started at <code>55d2c07</code> (2026-05-15) on the history of <b>4.3.12</b></div>", line)
+        line, tip, anc, none, big, small = json.loads(r.stdout)
+        self.assertIn("Started at <code>55d2c07</code> (2026-05-15), 356 commits after <b>4.3.3</b>, on the history of <b>4.3.12</b></div>", line)
         self.assertNotIn("Not included", line.split(">", 1)[1])  # visible text only; the tooltip has it
         self.assertEqual(tip.split("\n"), ["Fork point: git merge-base 4.3.12 4.4.0", "Last release in its history: 4.3.3 + 356 commits",
                                            "76 new commits", "Not included: 4.3.4 – 4.3.12, 99 commits of 4.3.12 (their fixes show here only if ported)"])
         self.assertIn("Started from <b>4.3.11</b></div>", anc)
         self.assertEqual(none, "")
+        self.assertNotIn("after", anc)  # no fork: nothing to add
+        self.assertIn("Only 88 of its 16,273 commits are new here: 7,717 are shown in other releases, 8,468 are excluded", big)
+        self.assertNotIn("Only", small)  # most commits are new: no note
+        self.assertNotIn("Only", line)
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_line_start_box(self):
