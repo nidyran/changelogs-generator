@@ -71,7 +71,17 @@ class ExcludeTest(unittest.TestCase):
             ("fix: code smells", "fix: sonar reports", "fix(): resolve sonar", "refactor: fix some sonar issues", "[FIX] fix sonar"),
             ("chore(): resolve gitlab comments", "chore(): review comment gitlab", "fix(): fix remarks", "feat(): response for git comment"),
             ("chore(agent-controller): remove unused imports", "delete unused files", "fix(): deleted unused files", "chore(Template.tsx): clean up"),
-            ("fix", "feat(): enhancement", "feat():  enhancement", "fix: bugs fixing", "First commit", "chore: sync changes")]
+            ("fix", "feat(): enhancement", "feat():  enhancement", "fix: bugs fixing", "First commit", "chore: sync changes"),
+            ("Version", "chore: set version 4.1.14-SNAPSHOT", "Update latest version in antora.yml", "feat(): update version", "chore: upgrade DS version",
+             "chore: new Qa version", "fixing version number so that build can pass", "chore(deps): update @platform/web-bankerise-ui to version 1.0.15",
+             "chore(mobile): bump @platform/react-native-bankerise-ui to 1.1.70"),
+            ("change: branch for gitlab-ci", "Make sure build passes", "chore: fix build issues", "try to fix ci", "dummy commit", "test deploy",
+             "Update .gitlab-ci.includes.yml", "fix(ci): change wget to curl", "chore(cicd): added nexus publish job", "ci : fix backend build"),
+            ("Update docs - revert to latest", "chore: docs and whats new", "Doc release note", "Edit CHANGELOG.md", "fix(): fix changelog",
+             "feat(docs): added antora documentation site", "chore(doc): add transaction workflow sequence diagram"),
+            ("lint", "fix(lint): lint all applications", "fix lint"),
+            ("chore: sync changes with develop", "chore: merge conflicts", "fix: rebase regression", "rebase issues"),
+            ("release: corporate v1.3.7", "release: 1.1.10-SNAPSHOT", "release: corporate v1.4.1-ALPHA3")]
         self.assertEqual(len(pats), 3 + len(left_out))
         for pat, subjects in zip(pats[3:], left_out):
             for s in subjects:
@@ -93,7 +103,12 @@ class ExcludeTest(unittest.TestCase):
                   "docs: list database indices style: enhance code style", "test: evaluate segment parameters feat: prepare base cache module",
                   "test: remove unused dependency", "test: create and update policy", "chore: fix sonar security hotspot",
                   "fix(process): enhancements", "feat(): revert", "fix: undo sonar fixes causing regression",
-                  "feat(): removes unused flowable remote idm implementation", "fix: remove unused process endpoints"):
+                  "feat(): removes unused flowable remote idm implementation", "fix: remove unused process endpoints",
+                  # product changes that only look like noise
+                  "feat(): update version of the keycloak client PTFM-12", "fix: version of the api in the swagger page", "chore(deps): update spring-boot to 3.2.1",
+                  "fix(docs-viewer): open the pdf in a new tab", "feat(ci-score): show the credit score", "fix: build the statement table",
+                  "feat(lint): add a rule for unused variables in the editor", "fix: sync changes with develop PTFM-33", "feat(cicd): changelog generation PTFM-5",
+                  "feat(docs): add guide PTFM-9", "fix: update docs table in the customer profile", "feat(): release notes screen"):
             self.assertIsNone(ex(s), s)
 
     def test_no_patterns_exclude_nothing(self):
