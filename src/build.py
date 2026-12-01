@@ -85,7 +85,8 @@ def vk(s):
 def snapshot(r):
     if r.get("env"): return r["version"]  # an environment branch has no version of its own: its label is the name
     pom = subprocess.run(["git", "-C", CFG["repo"], "show", r["to"] + ":pom.xml"], capture_output=True, text=True, encoding="utf-8").stdout
-    m = re.search(r"<version>(\d+\.\d+\.\d+)-SNAPSHOT</version>", pom)
+    # a CI-friendly pom (<version>${revision}</version>) keeps its version in <revision>; otherwise the first literal <version>; "1.2.1.SNAPSHOT" counts like "1.2.1-SNAPSHOT"
+    m = re.search(r"<revision>(\d+\.\d+\.\d+)[-.]SNAPSHOT</revision>", pom) or re.search(r"<version>(\d+\.\d+\.\d+)[-.]SNAPSHOT</version>", pom)
     if m and m.group(1).startswith(r["line"][:-2] + "."): return m.group(1) + "-SNAPSHOT"
     b = [int(x) for x in r["frm"].lstrip("v").split(".")[:3]]
     return f"{b[0]}.{b[1]}.{b[2]+1}-SNAPSHOT"

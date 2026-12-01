@@ -214,9 +214,12 @@ class PipelineTest(unittest.TestCase):
                 e["GIT_AUTHOR_DATE"] = e["GIT_COMMITTER_DATE"]
             return subprocess.run(["git", "-C", repo, *a], env=e, check=True, capture_output=True, text=True).stdout.strip()
 
-        def commit(subject):
+        def commit(subject, pom=None):
             with open(os.path.join(repo, f"f{clock[0]}"), "w") as f:
                 f.write(subject)
+            if pom:
+                with open(os.path.join(repo, "pom.xml"), "w") as f:
+                    f.write(pom)
             git("add", "-A")
             git("commit", "-q", "-m", subject)
             return git("rev-parse", "HEAD")
@@ -233,7 +236,9 @@ class PipelineTest(unittest.TestCase):
         git("checkout", "-q", "support/1.0.x")
         git("cherry-pick", port)
         git("cherry-pick", short)
-        commit("fix: PTX-2 ported with other words")
+        # a literal snapshot version on the support branch, spelled with a dot like retail's 1.2.x; a dependency snapshot (other line) comes first and is ignored
+        commit("fix: PTX-2 ported with other words",
+               "<project><dependency><version>9.9.9-SNAPSHOT</version></dependency><version>1.0.2.SNAPSHOT</version></project>")
         git("tag", "1.0.1")
         git("checkout", "-q", "-b", "hotfix")
         commit("fix: merged forward later")
@@ -245,7 +250,8 @@ class PipelineTest(unittest.TestCase):
         for b in ("support/1.0.x", "develop"):
             git("checkout", "-q", b)
             git("merge", "-q", "--no-ff", "-m", "Merge forward", fwd)
-        commit("feat: develop only")
+        # a CI-friendly pom: the version is ${revision}, the snapshot lives in <revision>
+        commit("feat: develop only", "<project><version>${revision}</version><properties><revision>1.1.0-SNAPSHOT</revision></properties></project>")
         # a branch of the test environment: no support line, ahead of develop
         git("checkout", "-q", "-b", "release/qa")
         commit("fix: PTX-2 checked on the qa environment")
@@ -284,6 +290,13 @@ class PipelineTest(unittest.TestCase):
 
     def entry(self, text):
         return next(e for e in self.doc["entries"] if text in e["ti"])
+
+    def test_snapshot_label_reads_revision_property(self):
+        """SNAP-01/02/04/06: <revision> of a ${revision} pom, else the literal <version>; an environment keeps its own label."""
+        snap = {r["v"]: r["snap"] for r in self.doc["releases"] if r["un"]}
+        self.assertEqual(snap[DEV], "1.1.0-SNAPSHOT")             # not the guess 1.0.2-SNAPSHOT from develop.from 1.0.1
+        self.assertEqual(snap["1.0.x (unreleased)"], "1.0.2-SNAPSHOT")
+        self.assertEqual(snap[QA], QA)
 
     def test_no_patch_or_diff_command(self):
         self.assertIn("rev-list", self.trace)
