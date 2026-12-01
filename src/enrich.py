@@ -16,7 +16,8 @@ Usage:
   python src/enrich.py ABC-123 ...     # only these tickets
   options: --force (redo existing), --force-titles, --force-tags, --no-titles, --no-tags,
            --limit N, --dry-run (gather inputs and print the prompt, no LLM call),
-           --refresh-inputs (ignore the input and tracker caches), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U
+           --refresh-inputs (ignore the input and tracker caches), --workers N (parallel, default llm.workers, else 5), --model M, --base-url U,
+           --temperature T (default llm.temperature, else 0.2), --max-tokens N (output tokens per reply, default llm.maxTokens, else 2048)
 """
 import argparse, concurrent.futures, datetime, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +27,27 @@ from tracker import Tracker
 CFG = config()
 LLM = CFG["llm"]
 REPO = CFG["repo"]
+
+DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.2, 2048
+
+
+def setting(value, name, kind, lo, hi, default):
+    """llm.temperature / llm.maxTokens (or its command-line flag): the default when missing or null, else a number in [lo, hi]."""
+    if value is None:
+        return default
+    try:
+        if isinstance(value, bool) or (kind is int and isinstance(value, float) and not value.is_integer()):
+            raise ValueError
+        v = kind(value)
+    except (TypeError, ValueError):
+        v = None
+    if v is None or not lo <= v <= hi:
+        raise SystemExit(f"llm.{name} must be a {'whole ' if kind is int else ''}number from {lo} to {hi}, got {value!r}")
+    return v
+
+
+TEMPERATURE = setting(LLM.get("temperature"), "temperature", float, 0, 2, DEFAULT_TEMPERATURE)
+MAX_TOKENS = setting(LLM.get("maxTokens"), "maxTokens", int, 1, 1_000_000, DEFAULT_MAX_TOKENS)  # output tokens of one reply
 
 SYSTEM = LLM["systemPrompt"]
 TRACKER_NAME = (CFG.get("tracker") or {}).get("name") or "Tracker"
@@ -202,7 +224,7 @@ def change_tags(ticket, inp, model, base):
 
 def complete(user, model, base, system=SYSTEM):
     key = os.environ.get(LLM["apiKeyEnv"], "")
-    body = json.dumps(dict(model=model, temperature=LLM["temperature"],
+    body = json.dumps(dict(model=model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
                            messages=[dict(role="system", content=system), dict(role="user", content=user)])).encode()
     base = re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m.group(1)) or (m.group(2) or ""), base)
     if "://" not in base: base = "http://" + base
@@ -244,7 +266,12 @@ def main():
     ap.add_argument("--model", default=LLM["model"])
     ap.add_argument("--base-url", default=LLM["baseUrl"])
     ap.add_argument("--workers", type=int, default=LLM.get("workers", 5), help="parallel LLM calls (default llm.workers, else 5)")
+    ap.add_argument("--temperature", type=float, help=f"sampling temperature (default llm.temperature, else {DEFAULT_TEMPERATURE})")
+    ap.add_argument("--max-tokens", type=int, help=f"output tokens per reply (default llm.maxTokens, else {DEFAULT_MAX_TOKENS})")
     a = ap.parse_args()
+    global TEMPERATURE, MAX_TOKENS
+    TEMPERATURE = setting(a.temperature, "temperature", float, 0, 2, TEMPERATURE)
+    MAX_TOKENS = setting(a.max_tokens, "maxTokens", int, 1, 1_000_000, MAX_TOKENS)
     if not a.dry_run and not a.model:
         sys.exit("No model set: put one in config.json llm.model or pass --model")
 

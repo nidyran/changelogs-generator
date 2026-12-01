@@ -39,3 +39,15 @@ to `llm.retries` (3) times on any failure. Logic: `title_ok`, `short_title`, `be
 | RT-03 | Response not JSON, or without `choices` | `enrich <ID>` | Retried like any other failure |
 | RT-04 | 4 failures in a row | `enrich <ID>` | `LLM call failed after 3 retries: <last error>`; ticket logged as failed, other workers continue |
 | RT-05 | HTTP 429 with `Retry-After: 30` | `enrich <ID>` | Next try after 30 s |
+
+## LLM sampling settings
+
+`llm.temperature` (default 0.2, 0 to 2) and `llm.maxTokens` (default 2048, whole number from 1) are sent with every call as `temperature` and `max_tokens`;
+`enrich --temperature T --max-tokens N` overrides them for one run. Logic: `setting` in `src/enrich.py`; tests: `LlmSettingsTest` in `tests/test_complete_retries.py`.
+
+| ID | Preconditions | Steps | Expected Result |
+|---|---|---|---|
+| LLM-01 | `llm.temperature` and `llm.maxTokens` missing (or `null`) | `enrich` | Requests carry `temperature` 0.2 and `max_tokens` 2048 |
+| LLM-02 | `llm.temperature` 0, `llm.maxTokens` 512 | `enrich` | Requests carry 0 and 512 (0 is a value, not missing) |
+| LLM-03 | `--temperature 0.7 --max-tokens 300` with other values in the config | `enrich` | The flags win for that run |
+| LLM-04 | `llm.temperature` 3, `"hot"` or `true`; `llm.maxTokens` 0, 12.5 or -5 | `enrich` | Stops before any call: `llm.<name> must be a ... number from <lo> to <hi>` |

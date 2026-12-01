@@ -96,6 +96,7 @@ A reply naming none of them is asked for once more. In releases without tickets,
 improvement, breaking) are tagged too, under `ai["commit:<sha>"]`. The page shows the tags next to each change and the search matches them; `render` drops
 tags no longer in the config and logs how many changes are tagged. `--force-tags` redoes them, `--no-tags` skips them.
 
+Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run.
 Every LLM call is retried up to `llm.retries` (3) times on any failure: HTTP error, network error or timeout, a malformed
 response, or an invalid reply (empty, or a JSON object such as a safety classifier's `{"User Safety": "safe"}`).
 
