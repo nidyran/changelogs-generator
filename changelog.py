@@ -46,7 +46,7 @@ def parameters():
         ("command", f"{args[0]} {' '.join(rest)}".strip() + f"  -> steps: {' > '.join(steps)}" + ("  (no LLM)" if args[0] == "all" and "--no-enrich" in sys.argv else "")),
         ("verbose", "on" if env.get("CHANGELOG_VERBOSE") == "1" else "off (counts only; --verbose lists every commit, alias and ticket)"),
         ("title", c.get("title")), ("repo", c.get("repo")), ("gitlabUrl", c.get("gitlabUrl")),
-        ("versions", f"tags {vc.get('tagGlob')} / {vc.get('tagRegex')}, first from {vc.get('firstFrom')}; support branches: "
+        ("versions", f"tags {vc.get('tagGlob')} / {vc.get('tagRegex')}, first from {vc.get('firstFrom') or 'the start of the history'}; support branches: "
                      + (", ".join(f"{b['line']}={b['branch']}" for b in vc.get("supportBranches") or []) or "none")),
         ("develop", f"{dev.get('version')} ({dev.get('line')}) from {dev.get('from')} to {dev.get('ref')}"),
         ("environments", ", ".join(f"{e['version']}={e['ref']} from {e['from']}" for e in envs) or "none"),

@@ -26,7 +26,7 @@ paths in it are relative to the config file's folder) and set:
 | `repo`, `gitlabUrl` | local clone, GitLab project URL |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the tracker link (`{id}` in the URL); listed prefixes get no link |
 | `topics` | `{name: regex}` grouping each release's changes (case-insensitive, first match wins, else Other) |
-| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release range starts |
+| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release range starts (optional `firstFrom`; without it, the whole history up to the first tag) |
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a test-environment branch (e.g. `release/qa`), shown as an unreleased column of its own, never a backport source or target |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
@@ -51,7 +51,7 @@ The only step that reads git. It writes `paths.raw` (`out/raw-data.json`), rewri
 reachable from it). Every non-merge commit is kept; `dedup.excludePatterns` are applied by `process`, so changing them needs no new fetch
 (only the commit counts in `fk` leave out the commits they match when `fetch` runs).
 
-- **Ranges, not the whole history**: each release tag from the previous tag (all tags sorted by version; the first starts at `firstFrom`); each support branch from the last tag of its line to the branch (unreleased); develop from `versions.develop.from` to `versions.develop.ref` (unreleased); environment branches likewise; merge commits are excluded (`--no-merges`)
+- **Ranges, not the whole history**: each release tag from the previous tag (all tags sorted by version; the first starts at `firstFrom`, or at the root commit without it); each support branch from the last tag of its line to the branch (unreleased); develop from `versions.develop.from` to `versions.develop.ref` (unreleased); environment branches likewise; merge commits are excluded (`--no-merges`)
 - **Lineage** (`fk`): the fork point with the head before it (`git merge-base`), the last release before the fork (`base`, `after` commits), new commits (`ahead`), commits of the previous head left out (`behind`) and the releases of its line left out (`missing`); commits matching `dedup.excludePatterns` are not counted. The page shows it under each release header
 - **Ticket titles**: with `tracker.api` set, the titles of the tickets named by the subjects of the commits that are not excluded are read from the tracker (token in the environment variable named in `tracker.api.headers`) into `paths.trackerCache` (`{ID: "title"}`, `null` for a ticket not found; scenarios: `test-scenarios/tracker-data.md`). A ticket is fetched once; a failed request is logged and the others go on; an unset or refused token stops the title loading (logged), and `fetch` still succeeds
 

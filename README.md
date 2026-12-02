@@ -39,7 +39,7 @@ Prerequisites: Python 3, `git`, and for `enrich` an OpenAI-compatible LLM endpoi
    - `repo`, `gitlabUrl`: local clone, GitLab project URL
    - `tracker`: `name` (shown on the links), `taskUrl` (`{id}` is replaced by the ticket ID), `exemptPrefixes` (IDs with no link)
    - `topics`: topic name -> regex (case-insensitive, first match wins) grouping the changes of each release; the rest is "Other"
-   - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts
+   - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts (`firstFrom` is optional: without it the first release lists the whole history up to its tag)
    - `versions.supportBranches`, `versions.develop`, `versions.closedLines`: maintained lines and the unreleased develop version
    - `dedup.ticketPatterns`, the list of regexes matching the repository's ticket IDs (required, no default: each project names its own trackers), and `dedup.excludePatterns`: the only commits left out (commit types follow conventional commits)
    - `llm.*`: endpoint, model, API-key env variable, `workers`, the prompts (name your product in them) and `changeTags`
@@ -68,7 +68,7 @@ LLM about new tickets).
 | `title` | page heading and browser title; the version range (e.g. `1.0.0 → 1.2.0`) is added from the releases |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the issue-tracker link on each ticket (`{id}` in the URL); prefixes listed get no link |
 | `topics` | `{name: regex}`: groups the changes of a release by topic (case-insensitive, first match wins, else "Other") |
-| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release starts |
+| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release starts (optional `firstFrom`; without it, at the root commit) |
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a branch of a test environment (e.g. `release/qa`) that is no support line. It gets a column of its own, labelled `version`, listing what `ref` has beyond `from` and is not already listed on a release, support branch or develop; it takes no part in backport detection |
 | `versions.develop` | the develop line: version label, line, base tag, ref |

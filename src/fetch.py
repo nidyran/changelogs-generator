@@ -41,7 +41,7 @@ log("reading tag dates")
 day = lambda ref: git("log", "-1", "--format=%cs", ref).strip()
 
 ranges = []
-prev = VC["firstFrom"]
+prev = VC.get("firstFrom") or ""  # no firstFrom: the first release starts at the root commit (the whole history before it)
 for t in tags:
     line = ".".join(t.lstrip("v").split(".")[:2]) + ".x"
     ranges.append(dict(version=t, line=line, frm=prev, to=t, unreleased=False, hotfix=len(t.lstrip("v").split(".")) == 4, date=day(t)))
@@ -75,7 +75,7 @@ commits, range_commits = {}, {}
 is_release = lambda t: re.fullmatch(VC["tagRegex"], t) is not None
 T_RANGES = time.monotonic()
 for n, r in enumerate(ranges, 1):
-    rng = f"{r['frm']}..{r['to']}"
+    rng = f"{r['frm']}..{r['to']}" if r["frm"] else r["to"]
     t0 = time.monotonic()
     raw = [x.lstrip("\n") for x in git("log", "--no-merges", "--format=%H%x1f%cs%x1f%at%x1f%aN%x1f%aE%x1f%s%x1f%b%x1e", rng).split("\x1e")]
     shas = []
@@ -85,7 +85,7 @@ for n, r in enumerate(ranges, 1):
         shas.append(h)
     range_commits[r["version"]] = shas
     if r["unreleased"]: r["snap"] = snapshot(r)
-    r["fk"] = lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], lambda s: excluded_by(s) is not None)
+    r["fk"] = lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], lambda s: excluded_by(s) is not None) if r["frm"] else None
     log(f"[{n}/{len(ranges)}] {r['version']}: {rng}, {len(shas)} commits ({time.monotonic() - t0:.1f}s); {eta(n, len(ranges), T_RANGES)}")
 
 # every range commit reachable from each line (its tags and its branch): tells a ported commit from an inherited one

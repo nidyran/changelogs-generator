@@ -608,5 +608,61 @@ console.log(JSON.stringify(Object.fromEntries(D.releases.map(r=>[r.v,
                 self.assertIn(e["ti"], shown)
 
 
+class FirstFromTest(unittest.TestCase):
+    """FF-01..03: versions.firstFrom is optional; without it the first release starts at the root commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        repo = os.path.join(cls.dir, "repo")
+        os.mkdir(repo)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Ann Lee",
+                   GIT_AUTHOR_EMAIL="a@x.io", GIT_COMMITTER_NAME="Ann Lee", GIT_COMMITTER_EMAIL="a@x.io")
+        git = lambda *a: subprocess.run(["git", "-C", repo, *a], env=env, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "-b", "develop")
+        for subject, tag in (("feat: initial project setup", "1.0.0-ALPHA1"), ("feat: first release feature", "1.0.0"),
+                             ("feat: next feature", None)):
+            with open(os.path.join(repo, subject[-5:]), "w") as f:
+                f.write(subject)
+            git("add", "-A"); git("commit", "-q", "-m", subject)
+            if tag: git("tag", tag)
+        cls.repo, cls.env = repo, env
+
+    def run_steps(self, **versions):
+        d = tempfile.mkdtemp(dir=self.dir)
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg.update(repo=self.repo)
+        cfg["dedup"]["ticketPatterns"] = [PATTERN]
+        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", closedLines={}, supportBranches=[],
+                               develop={"version": DEV, "line": "1.1.x", "from": "1.0.0", "ref": "develop"}, **versions)
+        with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        for step in ("fetch", "process"):
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], capture_output=True, text=True, encoding="utf-8",
+                               env=dict(self.env, CHANGELOG_CONFIG=os.path.join(d, "config.json"), PYTHONIOENCODING="utf-8"))
+            if r.returncode:
+                raise AssertionError(f"{step}: {r.stdout}{r.stderr}")
+        load = lambda name: json.load(open(os.path.join(d, "out", name), encoding="utf-8"))
+        return load("raw-data.json"), load("changes.json")
+
+    def subjects(self, raw, version):
+        return [raw["commits"][h]["s"] for h in raw["rangeCommits"][version]]
+
+    def test_without_first_from_the_first_release_has_the_whole_history(self):
+        for versions in ({}, {"firstFrom": ""}):
+            raw, doc = self.run_steps(**versions)
+            self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature", "feat: initial project setup"])
+            first = next(r for r in raw["ranges"] if r["version"] == "1.0.0")
+            self.assertEqual((first["frm"], first["fk"]), ("", None))
+            self.assertEqual(doc["meta"]["firstFrom"], "")
+            self.assertEqual(self.subjects(raw, DEV), ["feat: next feature"])
+
+    def test_first_from_still_bounds_the_first_release(self):
+        raw, doc = self.run_steps(firstFrom="1.0.0-ALPHA1")
+        self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature"])
+        self.assertEqual(doc["meta"]["firstFrom"], "1.0.0-ALPHA1")
+
+
 if __name__ == "__main__":
     unittest.main()
