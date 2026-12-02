@@ -1,0 +1,103 @@
+"""Step 1: read the local clone (release tags, support branches, develop and environment branches) and the issue tracker's
+ticket titles; write paths.raw (out/raw-data.json). Every later step works from this file without calling git.
+
+paths.raw holds:
+  ranges        one per release tag, support branch, develop and environment branch: version, line, from, to, date,
+                unreleased, hotfix, env, snap (snapshot label of an unreleased range), fk (lineage, see common.lineage)
+  rangeCommits  version -> the shas of its range (git log --no-merges order, newest first)
+  commits       sha -> d (commit day), at (author time, epoch s), an / ae (author name / email, .mailmap applied),
+                s (subject), b (body)
+  reach         line -> the range shas reachable from that line's tags and branch (tells a ported commit from an inherited one)
+Every non-merge commit is kept: dedup.excludePatterns are applied by process, so changing them needs no new fetch
+(except for the lineage counts in fk, which leave out the commits they match when fetch runs).
+Ticket titles go to paths.trackerCache (tracker.py), for the tickets named by the subjects of the commits process keeps.
+"""
+import subprocess, re, sys, os, time, functools
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import config, path, save, log, eta, lineage, vkey
+from changes import Tickets, excluder
+from tracker import fetch_titles
+
+CFG = config()
+REPO = CFG["repo"]
+
+
+@functools.lru_cache(maxsize=None)
+def git(*a):
+    return subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
+
+
+VC, DD = CFG["versions"], CFG["dedup"]
+excluded_by = excluder(DD)
+try:
+    TICKET = Tickets(DD.get("ticketPatterns"))
+except ValueError as e:
+    sys.exit(str(e))
+
+tags = [t for t in git("tag", "-l", VC["tagGlob"]).split() if re.fullmatch(VC["tagRegex"], t)]
+tags.sort(key=vkey)
+log(f"repo {REPO}: {len(tags)} release tags" + (f" ({tags[0]} .. {tags[-1]})" if tags else ""))
+log("reading tag dates")
+day = lambda ref: git("log", "-1", "--format=%cs", ref).strip()
+
+ranges = []
+prev = VC["firstFrom"]
+for t in tags:
+    line = ".".join(t.lstrip("v").split(".")[:2]) + ".x"
+    ranges.append(dict(version=t, line=line, frm=prev, to=t, unreleased=False, hotfix=len(t.lstrip("v").split(".")) == 4, date=day(t)))
+    prev = t
+for sb in VC["supportBranches"]:
+    line, br = sb["line"], sb["branch"]
+    last = [t for t in tags if t.lstrip("v").startswith(line + ".")][-1]
+    ranges.append(dict(version=f"{line}.x (unreleased)", line=line + ".x", frm=last, to=br, unreleased=True, hotfix=False, date=day(br)))
+dv = VC["develop"]
+ranges.append(dict(version=dv["version"], line=dv["line"], frm=dv["from"], to=dv["ref"], unreleased=True, hotfix=False, date=day(dv["ref"])))
+# environment branches (a test or QA branch that is no support line): one unreleased range each, in a column of its own
+for env in VC.get("environments") or []:
+    ranges.append(dict(version=env["version"], line=env["line"], frm=env["from"], to=env["ref"], unreleased=True, hotfix=False, env=True,
+                       date=day(env["ref"])))
+log(f"{len(ranges)} ranges: {len(tags)} releases, {len(VC['supportBranches'])} support branches, develop ({dv['ref']})"
+    + "".join(f", {e['version']} ({e['ref']})" for e in VC.get("environments") or []))
+
+
+def snapshot(r):
+    """The label of an unreleased range: the SNAPSHOT version of its branch's pom.xml, else the next patch of its base."""
+    if r.get("env"): return r["version"]  # an environment branch has no version of its own: its label is the name
+    pom = subprocess.run(["git", "-C", REPO, "show", r["to"] + ":pom.xml"], capture_output=True, text=True, encoding="utf-8").stdout
+    # a CI-friendly pom (<version>${revision}</version>) keeps its version in <revision>; otherwise the first literal <version>; "1.2.1.SNAPSHOT" counts like "1.2.1-SNAPSHOT"
+    m = re.search(r"<revision>(\d+\.\d+\.\d+)[-.]SNAPSHOT</revision>", pom) or re.search(r"<version>(\d+\.\d+\.\d+)[-.]SNAPSHOT</version>", pom)
+    if m and m.group(1).startswith(r["line"][:-2] + "."): return m.group(1) + "-SNAPSHOT"
+    b = [int(x) for x in r["frm"].lstrip("v").split(".")[:3]]
+    return f"{b[0]}.{b[1]}.{b[2]+1}-SNAPSHOT"
+
+
+commits, range_commits = {}, {}
+is_release = lambda t: re.fullmatch(VC["tagRegex"], t) is not None
+T_RANGES = time.monotonic()
+for n, r in enumerate(ranges, 1):
+    rng = f"{r['frm']}..{r['to']}"
+    t0 = time.monotonic()
+    raw = [x.lstrip("\n") for x in git("log", "--no-merges", "--format=%H%x1f%cs%x1f%at%x1f%aN%x1f%aE%x1f%s%x1f%b%x1e", rng).split("\x1e")]
+    shas = []
+    for rec in (x for x in raw if x.strip()):
+        h, d, at, an, ae, s, b = rec.split("\x1f", 6)
+        commits.setdefault(h, dict(d=d, at=int(at), an=an, ae=ae, s=s, b=b.strip()))
+        shas.append(h)
+    range_commits[r["version"]] = shas
+    if r["unreleased"]: r["snap"] = snapshot(r)
+    r["fk"] = lineage(git, r["frm"], r["to"], is_release, VC["tagGlob"], lambda s: excluded_by(s) is not None)
+    log(f"[{n}/{len(ranges)}] {r['version']}: {rng}, {len(shas)} commits ({time.monotonic() - t0:.1f}s); {eta(n, len(ranges), T_RANGES)}")
+
+# every range commit reachable from each line (its tags and its branch): tells a ported commit from an inherited one
+lines = sorted({r["line"] for r in ranges})
+reach = {l: sorted(set(git("rev-list", *sorted({r["to"] for r in ranges if r["line"] == l})).split()) & commits.keys()) for l in lines}
+
+save(path(CFG, "raw"), dict(ranges=ranges, rangeCommits=range_commits, commits=commits, reach=reach))
+log(f"wrote {os.path.relpath(path(CFG, 'raw'))}: {len(ranges)} ranges, {len(commits)} commits, {len(lines)} lines")
+
+ids = [t for c in commits.values() if not excluded_by(c["s"]) for t in TICKET.findall(c["s"])]
+done = fetch_titles(CFG, ids)
+if done["loaded"] or done["notFound"] or done["failed"] or done["stopped"]:
+    log(f"tracker: {done['loaded']} loaded, {done['notFound']} not found, {done['failed']} failed"
+        + (", stopped" if done["stopped"] else "")
+        + (" (their changes are enriched without a ticket title; run fetch again to retry)" if done["failed"] or done["stopped"] else ""))

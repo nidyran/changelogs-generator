@@ -2,8 +2,7 @@
 
 `enrich` asks the LLM which platform components each change touches and stores 1 to `llm.maxTags` (3) names from
 `llm.changeTags` under `ai[<ID>].tags` (with `tagsModel`, `tagsAt`). The tags and their hints, the prompt
-(`llm.tagsSystemPrompt`, `{tags}` and `{max}` replaced) and the limit are config. Inputs: the short title (or the ticket
-title), the type, the commit messages and the merge request titles. Ticketless changes
+(`llm.tagsSystemPrompt`, `{tags}` and `{max}` replaced) and the limit are config. Input: the same prompt as for the description (the ticket's tracker title when known, then the commit messages). Ticketless changes
 are tagged too, under `ai["commit:<sha>"]` (see `ticketless-changes.md`). `render` drops tags no longer in the config
 and logs the coverage; the page shows the tags as chips next to each change's topic, and the search matches them.
 Code: `parse_tags`, `change_tags`, `main` in `src/enrich.py`; `render.py` (`meta.tags`, the tag order); `tagsOf`, `tagHue`, `tagChip` in `template/changelog.html`.
@@ -16,7 +15,7 @@ Unit tests: `tests/test_change_tags.py`, `test_tags_of_a_change` and `test_tag_c
 | TAG-03 | LLM reply `Tags: Api; Backend.` | Run `enrich` on that ticket | Stored `["api","backend"]` (case, prefix and punctuation ignored, reply order kept) |
 | TAG-04 | LLM reply names no configured tag | Run `enrich` | Asked once more with the previous answer quoted; if still none, logs `the LLM named none of llm.changeTags; no tags written` and the next `enrich` tries again |
 | TAG-05 | LLM reply names 4 or more tags | Run `enrich` | Only the first `llm.maxTags` (3) kept |
-| TAG-06 | Ticketless change of any type, in a release with or without tickets | `enrich` | Tagged under `ai["commit:<sha>"]`; no `glab` call |
+| TAG-06 | Ticketless change of any type, in a release with or without tickets | `enrich` | Tagged under `ai["commit:<sha>"]`; no tracker call |
 | TAG-09 | LLM fails on the tags call after the title was written | Run `enrich` | Ticket counted failed; the new title is still saved |
 | TAG-10 | A tag removed from `llm.changeTags` | `render` | That tag no longer shows on the page; other tags stay |
 | TAG-11 | Some changes untagged | `render` | Logs `AI tags: N/M tickets and K/L ticketless changes tagged; tag the rest: python changelog.py enrich && python changelog.py render` |

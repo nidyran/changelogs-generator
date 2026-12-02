@@ -8,8 +8,8 @@ the marker's tooltip still names the version (`fitLabels()` / `declutter()`, rer
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
-| HDR-01 | Config `title` = `Acme Changelog`; releases 1.0.0 … 1.1.3 tagged, develop snapshot `1.2.0-SNAPSHOT` | `build`, `render`, open the page | Heading `Acme Changelog: 1.0.0 → 1.2.0`; browser tab title `Acme Changelog 1.0.0 → 1.2.0` |
-| HDR-02 | A new tag or snapshot (e.g. `4.6.0-SNAPSHOT`) in the data | `build`, `render`, open the page | Range ends at the new version without editing the template |
+| HDR-01 | Config `title` = `Acme Changelog`; releases 1.0.0 … 1.1.3 tagged, develop snapshot `1.2.0-SNAPSHOT` | `fetch`, `process`, `render`, open the page | Heading `Acme Changelog: 1.0.0 → 1.2.0`; browser tab title `Acme Changelog 1.0.0 → 1.2.0` |
+| HDR-02 | A new tag or snapshot (e.g. `4.6.0-SNAPSHOT`) in the data | `fetch`, `process`, `render`, open the page | Range ends at the new version without editing the template |
 | HDR-03 | Closed line with the snapshot label `Never released (line closed)` | Open the page | That label is ignored for the range |
 | HDR-04 | Any data | Read the subtitle | Counts, then: a change shows at the earliest tag that shipped it; one shipped on several lines shows on each, joined by a dashed connector |
 | LBL-01 | Lanes with releases close in time (4.1.0 … 4.1.9, 4.0.x) | Open the page, look at the timelines | No two labels on the same side of a lane overlap; the newest labels are the ones kept |

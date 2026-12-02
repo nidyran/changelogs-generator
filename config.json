@@ -13,7 +13,6 @@
         "Authorization": "Bearer ${TRACKER_API_TOKEN}"
       },
       "name": "fields.summary",
-      "desc": "fields.description",
       "workers": 4
     }
   },
@@ -71,6 +70,7 @@
     "ticketPatterns": [],
     "subjectMinWords": 3,
     "subjectMaxDays": 120,
+    "similarity": 0.9,
     "commitTypes": {
       "feat": "feature",
       "feature": "feature",
@@ -99,8 +99,8 @@
     "validNameRegex": "^[^\\W\\d_]+(?:['-][^\\W\\d_]+)*(?: [^\\W\\d_]+(?:['-][^\\W\\d_]+)*)+$"
   },
   "paths": {
-    "data": "out/changelog.json",
-    "aiCache": "out/ai-data-cache.json",
+    "raw": "out/raw-data.json",
+    "changes": "out/changes.json",
     "trackerCache": "out/tracker-data-cache.json",
     "trackerNotes": "out/tracker-notes.json",
     "template": "template/changelog.html",
@@ -124,11 +124,9 @@
     "maxTokens": 2048,
     "delaySeconds": 3,
     "maxTextChars": 4000,
-    "systemPrompt": "You write release-note entries for a software product. From the inputs given (the issue-tracker ticket's name and description, GitLab merge request descriptions and the commit messages), write 2 to 4 plain sentences for an integrator reading the changelog: what changed, why it matters, and anything they must do when upgrading (configuration, migration, API change). Use only facts present in the inputs; if they are thin, say less. No headings, no bullet points, no ticket IDs, no markdown.",
-    "commitOnlySystemPrompt": "You write release-note entries for a software product. You only have a title, a change type and commit messages. In 1 or 2 plain sentences, say what changed, using only what they state. One sentence is enough. Do not add causes, benefits, impact or affected areas they do not state. Mention upgrade steps only if they state them; otherwise do not mention upgrading at all, not even to say that nothing is needed. No headings, no bullet points, no ticket IDs, no markdown.",
-    "commitOnlyRule": "You only have a title, a change type and commit messages. Do not add details they do not state. If they are vague, stay equally general.",
+    "systemPrompt": "You write release-note entries for a software product. You get the commit messages of one change and, when known, the title of its issue-tracker ticket. In 1 to 3 plain sentences, say what changed for an integrator reading the changelog, using only what they state. Do not add causes, benefits, impact or affected areas they do not state. Mention upgrade steps (configuration, migration, API change) only if they state them; otherwise do not mention upgrading at all. No headings, no bullet points, no ticket IDs, no markdown.",
     "workers": 30,
-    "titleSystemPrompt": "You write the title of one release-note entry for a software product. The current title comes from a commit subject; use it with the issue-tracker ticket, the commit messages, merge requests and description to say precisely what changed. Every title follows the same pattern:\n<Keyword> <Module>: <what changed>\n- Keyword: exactly one of the words below, chosen from what the change does (the change type is a hint):\n{keywords}\n- Module: the product area touched, in Title Case, 1 to 3 words (for example Search, Billing, Settings, Login, Reports)\n- What changed: a full, specific phrase for an integrator, in correct English (for a fix: what now works)\nExample: Fix Search: results are sorted by date again and the filter keeps its value after a reload\nReply with the title only, on one line. No ticket IDs, no commit-type prefixes, no quotes, no trailing period, no markdown.",
+    "titleSystemPrompt": "You write the title of one release-note entry for a software product, from the commit messages of the change and, when known, the title of its issue-tracker ticket. Every title follows the same pattern:\n<Keyword> <Module>: <what changed>\n- Keyword: exactly one of the words below, chosen from what the change does:\n{keywords}\n- Module: the product area touched, in Title Case, 1 to 3 words (for example Search, Billing, Settings, Login, Reports)\n- What changed: a full, specific phrase for an integrator, in correct English, using only what the inputs state (for a fix: what now works)\nExample: Fix Search: results are sorted by date again and the filter keeps its value after a reload\nReply with the title only, on one line. No ticket IDs, no commit-type prefixes, no quotes, no trailing period, no markdown.",
     "titleMaxChars": 110,
     "replaceTitles": true,
     "titleKeywords": {
@@ -156,7 +154,7 @@
     },
     "maxTags": 3,
     "tags": true,
-    "tagsSystemPrompt": "You classify one release-note entry of a software product by the components it changes. Read the title, the issue-tracker ticket, the commit messages and the merge requests, and pick the components the change touches, most affected first, from this list:\n{tags}\nPrefer the most specific components. Use a general component (such as backend) only when no specific one fits, or when the change also alters it substantially.\nReply with the component names only, exactly as written above, separated by commas, on one line (at most {max}). No other text.",
+    "tagsSystemPrompt": "You classify one release-note entry of a software product by the components it changes. Read the commit messages and, when given, the issue-tracker ticket's title, and pick the components the change touches, most affected first, from this list:\n{tags}\nPrefer the most specific components. Use a general component (such as backend) only when no specific one fits, or when the change also alters it substantially.\nReply with the component names only, exactly as written above, separated by commas, on one line (at most {max}). No other text.",
     "retries": 3
   }
 }

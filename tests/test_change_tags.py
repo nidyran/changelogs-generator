@@ -64,17 +64,15 @@ class ChangeTagsTest(FixedTags):
         def fake(user, model, base, system):
             calls.append((user, system)); return replies[len(calls) - 1], "m"
         enrich.complete = fake
-        inp = {"messages": "abc1234 2026-01-02 fix(api): forward the X-App header", "mrs": [{"title": "API header"}]}
-        return enrich.change_tags({"ti": "Fix API: the app header is forwarded", "t": "fix"}, inp, "m", "b"), calls
+        inp = {"messages": "fix(api): forward the X-App header", "title": "API header is dropped"}
+        return enrich.change_tags(inp, "m", "b"), calls
 
     def test_one_call_when_tags_found(self):
         (tags, _), calls = self.run_with(["api, backend"])
         self.assertEqual((tags, len(calls)), (["api", "backend"], 1))
         user, system = calls[0]
         self.assertEqual(system, enrich.TAGS_SYSTEM)
-        self.assertIn("Commit messages:\nabc1234", user)
-        self.assertIn("Merge request title: API header", user)
-        self.assertIn("Title: Fix API: the app header is forwarded", user)
+        self.assertEqual(user, "Ticket title: API header is dropped\n\nCommit messages:\nfix(api): forward the X-App header")
 
     def test_asked_again_when_none_found(self):
         (tags, _), calls = self.run_with(["the HTTP layer", "api"])

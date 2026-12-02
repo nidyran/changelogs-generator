@@ -1,47 +1,51 @@
 import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 import enrich
-from enrich import title_prompt, prompt, tags_prompt
+from enrich import prompt, work
+from changes import Tickets
 
-T = {"ti": "fix lookup save", "t": "fix"}
-INP = {"messages": "abc123 2024-06-05 fix(ABC-1): save simple lookup value", "mrs": [{"title": "Fix lookups"}]}
-
-
-class TitlePromptTest(unittest.TestCase):
-    def test_commit_messages_sent_with_description(self):
-        p = title_prompt(T, INP, "Saving now works.")
-        self.assertIn("Commit messages:\nabc123", p)
-        self.assertIn("Description of the change:\nSaving now works.", p)
-
-    def test_commit_messages_sent_without_description(self):
-        self.assertIn("Commit messages:", title_prompt(T, INP, None))
-
-    def test_current_title_first_and_mr_title_kept(self):
-        p = title_prompt(T, INP, None)
-        self.assertTrue(p.startswith("Current title: fix lookup save"))
-        self.assertIn("Merge request title: Fix lookups", p)
-
-    def test_no_messages(self):
-        self.assertNotIn("Commit messages:", title_prompt(T, {"mrs": []}, None))
+TICKETS = Tickets([r"\b((?:PTX|SHW)-\d+)\b"])
 
 
-class TrackerInPromptsTest(unittest.TestCase):
-    """The issue-tracker ticket (tracker.py) goes to the description, title and tags prompts with the commits and MRs."""
-    MR = dict(INP, mrs=[{"iid": 7, "state": "merged", "title": "Fix lookups", "description": ""}])
-    TRK = dict(MR, tracker={"name": "Lookup values are not saved", "desc": "Saving a simple lookup fails with a 500."})
+class PromptTest(unittest.TestCase):
+    """One prompt for the description, title and tags calls: the ticket's tracker title when known, then the commits."""
 
-    def test_in_every_prompt(self):
-        for p in (prompt(dict(T), self.TRK), title_prompt(T, self.TRK, None), tags_prompt(T, self.TRK)):
-            self.assertIn(f"{enrich.TRACKER_NAME} ticket: Lookup values are not saved\nSaving a simple lookup fails with a 500.", p)
-            self.assertIn("Commit messages:", p)
+    def test_ticket_title_first(self):
+        self.assertEqual(prompt({"title": "Lookup values are not saved", "messages": "fix: save"}),
+                         "Ticket title: Lookup values are not saved\n\nCommit messages:\nfix: save")
 
-    def test_empty_description(self):
-        p = prompt(T, dict(self.MR, tracker={"name": "N", "desc": ""}))
-        self.assertIn(f"{enrich.TRACKER_NAME} ticket: N\n(no description)", p)
+    def test_without_ticket_title(self):
+        for inp in ({"messages": "fix: save"}, {"title": None, "messages": "fix: save"}, {"title": "", "messages": "fix: save"}):
+            self.assertEqual(prompt(inp), "Commit messages:\nfix: save")
 
-    def test_absent_without_tracker_data(self):
-        for inp in (self.MR, dict(self.MR, tracker=None)):
-            self.assertNotIn(" ticket: ", title_prompt(T, inp, None) + tags_prompt(T, inp) + prompt(T, inp))
+    def test_no_merge_request_or_description(self):
+        p = prompt({"title": "T", "messages": "m", "mrs": [{"title": "MR"}], "tracker": {"desc": "D"}})
+        self.assertNotIn("MR", p)
+        self.assertNotIn("D", p.replace("Commit", ""))
+
+
+class WorkTest(unittest.TestCase):
+    """What each change sends: its commits as written by fetch (paths.raw), found by their 10-character prefix."""
+
+    RAW = {"commits": {"1111111111aa": dict(s="fix(PTX-1): save", b=""), "2222222222bb": dict(s="fix(PTX-1): save on 1.2", b=""),
+                       "3333333333cc": dict(s="chore: bump", b="body"), "4444444444dd": dict(s="chore: bump the lock", b="")}}
+    DATA = dict(releases=[dict(v="1.0", tickets=[dict(id="PTX-1", ti="save", t="fix")])],
+                entries=[dict(v="1.0", t="fix", k=["PTX-1"], c=["1111111111"], ti="save", a=[]),
+                         dict(v="1.0", t="fix", k=["PTX-1"], c=["2222222222"], ti="save on 1.2", a=[]),
+                         dict(v="1.0", t="chore", k=[], c=["3333333333", "4444444444"], ti="bump", a=[])])
+
+    def test_ticket_uses_every_change_naming_it(self):
+        w = work(self.DATA, self.RAW, {"PTX-1": "Saving fails"}, TICKETS)["PTX-1"]
+        self.assertEqual((w["title"], w["commits"]), ("Saving fails", ["1111111111", "2222222222"]))
+        self.assertEqual(w["messages"], "fix: save\n---\nfix: save on 1.2")
+
+    def test_ticketless_change_uses_all_its_commits_and_no_title(self):
+        w = work(self.DATA, self.RAW, {"commit:3333333333": "x"}, TICKETS)["commit:3333333333"]
+        self.assertIsNone(w["title"])
+        self.assertEqual(w["messages"], "chore: bump\nbody\n---\nchore: bump the lock")
+
+    def test_unknown_ticket_title(self):
+        self.assertIsNone(work(self.DATA, self.RAW, {}, TICKETS)["PTX-1"]["title"])
 
 
 if __name__ == "__main__":

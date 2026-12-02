@@ -1,31 +1,27 @@
-"""Issue-tracker layer: the name and description of each ticket, read from the tracker's REST API and cached in
-paths.trackerCache (default out/tracker-data-cache.json), keyed by ticket ID. A ticket is fetched once, then read from
-the cache. enrich.py passes this data to the LLM with the merge requests and commit messages.
+"""Issue-tracker layer: the title of each ticket, read from the tracker's REST API and cached in paths.trackerCache
+(default out/tracker-data-cache.json) as {ticket ID: title}, null for a ticket the tracker does not know. A ticket is
+fetched once, then read from the cache. fetch.py loads the titles of the tickets named by the commits; enrich.py adds a
+ticket's title to its prompts when the cache has one.
 
-Config, tracker.api (no tracker.api: no tracker data, nothing is fetched):
+Config, tracker.api (no tracker.api: no titles, nothing is fetched):
   url      ticket URL, {id} replaced by the ticket ID
   headers  request headers; ${VAR} / ${VAR:-default} are read from the environment (e.g. the API token)
-  name     dotted path of the ticket name in the JSON reply (e.g. "name", "fields.summary")
-  desc     dotted path of the ticket description (e.g. "text_content", "fields.description")
-  workers  parallel requests of the `tracker` step (default 4: trackers limit the request rate)
+  name     dotted path of the ticket title in the JSON reply (e.g. "name", "fields.summary")
+  workers  parallel requests (default 4: trackers limit the request rate)
 IDs starting with tracker.exemptPrefixes, and ticketless changes ("commit:<sha>"), are never fetched.
-A ticket the tracker does not know (HTTP 404) is cached as {"notFound": true} and not asked again. So is a ticket the
-tracker refuses (HTTP 401/403) when its prefix was never read but another prefix was: some trackers refuse an
-unknown ID prefix (a typo like TFM-1 for PTFM-1) with 401 instead of 404. A refusal for a prefix already read,
-or before any ticket was read, is a wrong token: the run stops.
-
-Usage (step `tracker`: loads every changelog ticket not cached yet; enrich also fetches the ones it needs):
-  python src/tracker.py [IDs...] [--refresh]
+A ticket the tracker does not know (HTTP 404) is cached as null and not asked again. So is a ticket the tracker refuses
+(HTTP 401/403) when its prefix was never read but another prefix was: some trackers refuse an unknown ID prefix (a typo
+like TFM-1 for PTFM-1) with 401 instead of 404. A refusal for a prefix already read, or before any ticket was read, is a
+wrong token: Tracker.get raises SystemExit; fetch_titles then stops loading titles and fetch goes on without them.
 """
-import argparse, concurrent.futures, datetime, json, os, re, sys, threading, time, urllib.error, urllib.request
+import concurrent.futures, json, os, re, sys, threading, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import time
-from common import config, config_path, load, save, load_doc, eta, VERBOSE
+from common import path, load, save, eta, log, VERBOSE
 
 
 def cache_path(cfg):
-    """The tracker data file: paths.trackerCache, else out/tracker-data-cache.json, relative to the config file's folder."""
-    return os.path.join(os.path.dirname(config_path()), cfg["paths"].get("trackerCache", "out/tracker-data-cache.json"))
+    """The tracker title file: paths.trackerCache, else out/tracker-data-cache.json, relative to the config file's folder."""
+    return path(cfg, "trackerCache")
 
 
 def expand(s):
@@ -45,18 +41,28 @@ def field(obj, dotted):
     return obj if isinstance(obj, str) else ""
 
 
+def load_titles(cfg):
+    """{ticket ID: title or None} from paths.trackerCache; an older cache entry ({name, desc, at} or {notFound}) gives its name."""
+    out = {}
+    for k, v in load(cache_path(cfg), {}).items():
+        if isinstance(v, dict):
+            v = None if v.get("notFound") else (v.get("name") or None)
+        out[k] = v if isinstance(v, str) and v.strip() else None
+    return out
+
+
 class Refused(Exception):
     """HTTP 401/403 from tracker.api: a wrong token, or an unknown ID prefix on some trackers."""
 
 
 class Tracker:
-    def __init__(self, cfg, refresh=False):
+    def __init__(self, cfg):
         trk = cfg.get("tracker") or {}
-        self.api, self.refresh, self.max = trk.get("api"), refresh, (cfg.get("llm") or {}).get("maxTextChars", 4000)
+        self.api = trk.get("api")
         self.exempt = ("commit:", *(trk.get("exemptPrefixes") or ()))
         self.retries = (cfg.get("llm") or {}).get("retries", 3)
         self.path = cache_path(cfg)
-        self.cache = load(self.path, {})
+        self.cache = load_titles(cfg)
         self.lock = threading.Lock()
         self.headers = None  # expanded on the first fetch: a run that finds every ticket cached needs no token
 
@@ -64,41 +70,41 @@ class Tracker:
         return bool(self.api) and not tid.startswith(self.exempt)
 
     def get(self, tid):
-        """-> {name, desc} of a ticket (cached, else fetched and cached); None without tracker data for it."""
+        """-> the title of a ticket (cached, else fetched and cached); None without a title for it."""
         if not self.wanted(tid):
             return None
         with self.lock:
-            rec = None if self.refresh else self.cache.get(tid)
-        if rec is None:
-            try:
-                rec = self.fetch(tid)
-            except Refused as e:
-                with self.lock:
-                    read = {k.split("-")[0] for k, v in self.cache.items() if not v.get("notFound")}
-                if not read or tid.split("-")[0] in read:
-                    raise SystemExit(f"tracker.api refused the request ({e}): check the token in tracker.api.headers")
-                if VERBOSE: print(f"{tid}: refused ({e}); prefix never read, cached as not found", flush=True)
-                rec = dict(notFound=True, refused=True, at=datetime.datetime.now().isoformat(timespec="seconds"))
+            if tid in self.cache:
+                return self.cache[tid]
+        try:
+            title = self.fetch(tid)
+        except Refused as e:
             with self.lock:
-                self.cache[tid] = rec
-                save(self.path, self.cache)  # after each ticket, so a stopped run keeps what it fetched
-        return None if rec.get("notFound") else rec
+                read = {k.split("-")[0] for k, v in self.cache.items() if v}
+            if not read or tid.split("-")[0] in read:
+                raise SystemExit(f"tracker.api refused the request ({e}): check the token in tracker.api.headers")
+            if VERBOSE: print(f"{tid}: refused ({e}); prefix never read, cached as not found", flush=True)
+            title = None
+        with self.lock:
+            self.cache[tid] = title
+            save(self.path, self.cache)  # after each ticket, so a stopped run keeps what it fetched
+        return title
 
     def fetch(self, tid):
+        """-> the ticket's title ("" when the reply has none), None when the tracker does not know it."""
         if self.headers is None:
             self.headers = {k: expand(v) for k, v in self.api.get("headers", {}).items()}
         req = urllib.request.Request(self.api["url"].replace("{id}", tid), headers={"Accept": "application/json", **self.headers})
-        at, err, attempt, limited = lambda: datetime.datetime.now().isoformat(timespec="seconds"), "", 0, 0
+        err, attempt, limited = "", 0, 0
         while attempt <= self.retries:
             wait = 5 * (attempt + 1)
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     res = json.load(r)
-                return dict(name=field(res, self.api.get("name", "name")).strip(),
-                            desc=field(res, self.api.get("desc", "description")).strip()[:self.max], at=at())
+                return field(res, self.api.get("name", "name")).strip() or None
             except urllib.error.HTTPError as e:
                 if e.code == 404:
-                    return dict(notFound=True, at=at())
+                    return None
                 err = f"HTTP {e.code} {e.read().decode(errors='replace')[:200]}"
                 if e.code in (401, 403):
                     raise Refused(err)
@@ -114,42 +120,41 @@ class Tracker:
         raise RuntimeError(f"{tid}: tracker request failed after {self.retries} retries: {err}")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("ids", nargs="*")
-    ap.add_argument("--refresh", action="store_true", help="fetch again the tickets already cached")
-    a = ap.parse_args()
-    cfg = config()
-    t = Tracker(cfg, a.refresh)
+def fetch_titles(cfg, ids):
+    """Load the titles of the given tickets that are not cached yet, in parallel (tracker.api.workers).
+    -> {loaded, notFound, failed, stopped}. Titles only add to the prompts, so nothing here stops the run: a failed request
+    is counted and the others go on; an unset or refused token stops the loading (stopped = why) and fetch goes on."""
+    t = Tracker(cfg)
+    done = dict(loaded=0, notFound=0, failed=0, stopped=None)
     if not t.api:
-        print("no tracker.api in the config: no tracker data to load"); return
-    doc = load_doc(cfg)
-    ids = a.ids or list(dict.fromkeys(k["id"] for r in doc.get("releases") or [] for k in r["tickets"]))
-    todo = [i for i in ids if t.wanted(i) and (a.refresh or i not in t.cache)]
-    print(f"{len(todo)} ticket(s) to load from {cfg['tracker'].get('name', 'the tracker')} "
-          f"({'refresh: ignoring the cache' if a.refresh else 'only those not cached'}, {t.api.get('workers', 4)} parallel); "
-          f"{len(t.cache)} in {os.path.relpath(t.path)}", flush=True)
-    t0, step = time.monotonic(), max(1, len(todo) // 10)
-    done, lock = dict(ok=0, notFound=0, failed=0), threading.Lock()
+        log("tracker: no tracker.api in the config, no ticket titles")
+        return done
+    todo = [i for i in dict.fromkeys(ids) if t.wanted(i) and i not in t.cache]
+    log(f"tracker: {len(todo)} ticket title(s) to load from {(cfg.get('tracker') or {}).get('name') or 'the tracker'} "
+        f"({t.api.get('workers', 4)} parallel); {len(t.cache)} cached in {os.path.relpath(t.path)}")
+    t0, step, lock = time.monotonic(), max(1, len(todo) // 10), threading.Lock()
 
     def one(n, i):
+        if done["stopped"]:
+            return
         try:
-            rec = t.get(i)
+            title = t.get(i)
         except RuntimeError as e:
-            with lock: print(f"  {e}", flush=True); done["failed"] += 1
+            with lock: log(f"  {e}"); done["failed"] += 1
+            return
+        except SystemExit as e:  # token unset or refused: every other request would fail the same way
+            with lock:
+                if not done["stopped"]:
+                    done["stopped"] = str(e)
+                    log(f"tracker: {e}\ntracker: going on without the titles not cached yet")
             return
         with lock:
-            done["ok" if rec else "notFound"] += 1
+            done["loaded" if title else "notFound"] += 1
             if VERBOSE:
-                print(f"[{n}/{len(todo)}] {i}: " + (f"{rec['name'][:80]!r}, {len(rec['desc'])} chars of description" if rec else "not found"), flush=True)
+                log(f"  [{n}/{len(todo)}] {i}: " + (repr(title[:80]) if title else "not found"))
             elif n % step == 0 or n == len(todo):  # ten progress lines, not one per ticket
-                print(f"  {eta(n, len(todo), t0)}: {done['ok']} loaded, {done['notFound']} not found, {done['failed']} failed", flush=True)
+                log(f"  {eta(n, len(todo), t0)}: {done['loaded']} loaded, {done['notFound']} not found, {done['failed']} failed")
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, t.api.get("workers", 4))) as pool:
         list(pool.map(lambda x: one(*x), enumerate(todo, 1)))
-    print(f"done: {done['ok']} loaded, {done['notFound']} not found, {done['failed']} failed; {len(t.cache)} in {os.path.relpath(t.path)}")
-    if done["failed"]: sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
+    return done

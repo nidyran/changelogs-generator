@@ -1,131 +1,81 @@
-"""Step 3: write an AI description and title for each ticket and ticketless change into the AI cache (paths.aiCache, default out/ai-data-cache.json),
-keyed by ticket ID or "commit:<sha>". It reads the releases and entries sections of paths.data but never changes them; render.py merges
-both into the page. Changes already in the cache are not sent to the LLM again.
+"""Step 3: write an AI description, title and component tags for each ticket and ticketless change into the "ai" section
+of paths.changes, keyed by ticket ID or "commit:<sha>". It reads the releases and entries sections but never changes them;
+render.py merges both into the page. Changes already in the "ai" section are not sent to the LLM again.
 
-For each ticket it gathers three inputs:
-  - the GitLab merge request(s) whose title or description mention the ID (glab, run in the repo), cached in "inputs"
-  - the full commit messages (subject and body) of the ticket's commits (git log, truncated to llm.maxTextChars), same
-  - the ticket's name and description from the issue tracker (tracker.py, when tracker.api is set), cached in paths.trackerCache
-Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl in config.json, key in the env
-variable named by llm.apiKeyEnv) and stores {desc, model, at, inputs} under cache[<ID>], plus the short title (title) and the
-component tags (tags: 1 to llm.maxTags names from llm.changeTags). Every ticketless change gets the same, after the tickets,
-under cache["commit:<sha>"] (its first commit), from that commit's message only: no merge request or tracker lookup.
-A change (ticketless or not) with no merge request and no tracker data gets stricter prompts: llm.commitOnlySystemPrompt for
-the description, llm.commitOnlyRule added to the title and tags prompts.
+The prompt of a change is built from its commits only (paths.raw, written by fetch):
+  - every distinct commit message (subject and body) of the change, in commit order, with the ticket IDs removed
+    (dedup.ticketPatterns); a ticket's prompt holds the commits of every change naming it; truncated to llm.maxTextChars
+  - the ticket's title from the issue tracker, when paths.trackerCache has one (fetch loads it)
+Then it calls an OpenAI-compatible chat completions endpoint (llm.baseUrl, key in the env variable named by llm.apiKeyEnv)
+three times: the description (llm.systemPrompt), the title (llm.titleSystemPrompt) and the tags (llm.tagsSystemPrompt,
+1 to llm.maxTags names from llm.changeTags), all with the same prompt. A change without commit messages is skipped.
 
 Usage:
   python src/enrich.py   # every ticket and ticketless change without a description, title or tags
   options: --model M, --base-url U, --workers N (parallel, default llm.workers, else 5),
            --temperature T (default llm.temperature, else 0.2), --max-tokens N (output tokens per reply, default llm.maxTokens, else 2048)
 """
-import argparse, concurrent.futures, datetime, email.utils, threading, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import argparse, concurrent.futures, datetime, email.utils, threading, json, os, re, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (config, path, save, load_doc, load_cache, save_cache, cache_path, valid_text, ticketless, setting, VERBOSE,
+from common import (config, path, save, load_doc, load_raw, valid_text, ticketless, setting, VERBOSE,
                     DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS)
-from tracker import Tracker
+from changes import Tickets
+from tracker import load_titles
 
 CFG = config()
 LLM = CFG["llm"]
-REPO = CFG["repo"]
 
 TEMPERATURE = setting(LLM.get("temperature"), "temperature", float, 0, 2, DEFAULT_TEMPERATURE)
 MAX_TOKENS = setting(LLM.get("maxTokens"), "maxTokens", int, 1, 1_000_000, DEFAULT_MAX_TOKENS)  # output tokens of one reply
 
 SYSTEM = LLM["systemPrompt"]
-# A change known only by its commit messages has its own description prompt, and a rule added to the title and tags prompts:
-# the usual ones ask for more than a commit message says (why it matters, what to do when upgrading), which the LLM makes up
-COMMIT_ONLY_SYSTEM = LLM.get("commitOnlySystemPrompt") or (
-    "You write release-note entries for a software product. You only have a title, a change type and commit messages. "
-    "In 1 or 2 plain sentences, say what changed, using only what they state. One sentence is enough. "
-    "Do not add causes, benefits, impact or affected areas they do not state. Mention upgrade steps only if they state them; "
-    "otherwise do not mention upgrading at all, not even to say that nothing is needed. "
-    "No headings, no bullet points, no ticket IDs, no markdown.")
-COMMIT_ONLY_RULE = LLM.get("commitOnlyRule") or (
-    "You only have a title, a change type and commit messages. Do not add details they do not state. "
-    "If they are vague, stay equally general.")
+MAX_TEXT = LLM.get("maxTextChars", 4000)
 
 
-def commit_only(inp):
-    """True when neither a merge request nor the issue tracker says anything about the change (always so without a ticket)."""
-    return not inp.get("mrs") and not inp.get("tracker")
+def without_tickets(text, tickets):
+    """A commit message with its ticket IDs removed: "fix(PTX-1): save" -> "fix: save", "PTX-1 - save" -> "save".
+    Only the lines that named a ticket are tidied (a list of IDs with its separators, empty brackets, doubled spaces,
+    leading separators); a line left empty, or holding only a reference word ("Refs", "Closes"), is dropped."""
+    out = []
+    for ln in text.split("\n"):
+        new = tickets.sub("\x00", ln)
+        if new != ln:
+            new = re.sub(r"\x00(?:\s*(?:[,;/&+|]|and)\s*\x00)*", "", new)
+            new = re.sub(r"\(\s*\)|\[\s*\]", "", new)
+            new = re.sub(r"[ \t]{2,}", " ", new)
+            new = re.sub(r"^[\s:;,|/\-]+", "", new).rstrip(" -,;|/")
+            new = re.sub(r"\s+:", ":", new)
+            if not new.strip() or re.fullmatch(r"(?:refs?|references?|closes?|fix(?:es)?|resolves?|related(?: to)?|see|tickets?|issues?)\s*:?",
+                                               new.strip(), re.I):
+                continue
+        out.append(new)
+    return "\n".join(out).strip()
 
 
-def with_rule(system, inp):
-    return system + "\n" + COMMIT_ONLY_RULE if commit_only(inp) else system
-
-TRACKER_NAME = (CFG.get("tracker") or {}).get("name") or "Tracker"
-
-
-def run(args, cwd=REPO, timeout=60):
-    try:
-        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return ""
-    return p.stdout if p.returncode == 0 else ""
-
-
-def mentions(tid, text):
-    """True when text names the ticket ID as a whole: PTFM-12 is not found in PTFM-123 or SPTFM-12."""
-    return re.search(r"(?<![A-Za-z0-9])" + re.escape(tid) + r"(?![A-Za-z0-9])", text) is not None
+def messages(shas, commits, tickets):
+    """The commit messages of the given commits (paths.raw "commits"), in the given order, without hash, date or ticket
+    IDs, each distinct message once: a backport or a rebase (new sha, same message) leaves the prompt unchanged."""
+    seen = []
+    for h in shas:
+        c = commits.get(h)
+        if not c:
+            continue
+        m = without_tickets((c["s"] + ("\n" + c["b"] if c.get("b") else "")).strip(), tickets)
+        if m and m not in seen:
+            seen.append(m)
+    s = "\n---\n".join(seen)
+    return s[:MAX_TEXT] + ("\n... [truncated]" if len(s) > MAX_TEXT else "")
 
 
-def merge_requests(tid):
-    # --per-page 100 (GitLab's maximum): the default page of 30 would hide the matching MRs of a ticket named in many
-    out = run([CFG["glab"], "mr", "list", "--all", "--per-page", "100", "--search", tid, "-F", "json"])
-    try:
-        mrs = json.loads(out or "[]")
-    except json.JSONDecodeError:
-        return []
-    keep = [m for m in mrs if mentions(tid, (m.get("title") or "") + "\n" + (m.get("description") or "") + "\n" + (m.get("source_branch") or ""))]
-    return [dict(iid=m["iid"], title=m.get("title", ""), state=m.get("state", ""), url=m.get("web_url", ""),
-                 description=(m.get("description") or "")[:LLM["maxTextChars"]]) for m in keep[:5]]
-
-
-def messages(commits):
-    if not commits:
-        return ""
-    s = run(["git", "log", "--no-walk=unsorted", "--format=%h %cs %s%n%b%n---", *commits]).strip()
-    return s[:LLM["maxTextChars"]] + ("\n... [truncated]" if len(s) > LLM["maxTextChars"] else "")
-
-
-LOCK = threading.Lock()  # guards DOC: workers add to it, save() serializes it
-
-
-def inputs(doc, tid, commits, refresh):
-    """Cached inputs of a ticket from doc["inputs"], fetched (and stored there) when missing or refreshed."""
-    with LOCK:
-        data = None if refresh else (doc.get("inputs") or {}).get(tid)
-    if not data or "messages" not in data:  # older caches held a diff and no messages
-        data = dict(id=tid, mrs=[] if tid.startswith("commit:") else merge_requests(tid), commits=commits, messages=messages(commits))
-        with LOCK:
-            doc.setdefault("inputs", {})[tid] = data
-    return data
-
-
-def tracker_data(trk, tid):
-    """(tracker data or None, error or None). A tracker that is unreachable or refuses the ticket gives no data:
-    the LLM then writes the text from the merge requests and commit messages alone."""
-    try:
-        return trk.get(tid), None
-    except (RuntimeError, SystemExit) as e:
-        return None, e
-
-
-def tracker_part(inp, desc=True):
-    """The ticket as written in the issue tracker (tracker.py): its name, and its description unless desc is False."""
-    t = inp.get("tracker")
-    if not t:
-        return []
-    return [f"{TRACKER_NAME} ticket: {t['name']}" + (f"\n{t['desc'] or '(no description)'}" if desc else "")]
-
-
-def prompt(ticket, inp):
-    p = [f"Current one-line title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
-    for m in inp.get("mrs") or []:
-        p.append(f"Merge request !{m['iid']} ({m['state']}): {m['title']}\n{m['description'] or '(no description)'}")
+def prompt(inp):
+    """The user prompt of every call: the ticket's tracker title when known, then the commit messages."""
+    p = [f"Ticket title: {inp['title']}"] if inp.get("title") else []
     if inp.get("messages"):
         p.append("Commit messages:\n" + inp["messages"])
     return "\n\n".join(p)
+
+
+LOCK = threading.Lock()  # guards the data: workers add to it, save() serializes it
 
 
 # Titles follow one pattern, "<Keyword> <Module>: <what changed>", the keyword taken from llm.titleKeywords
@@ -147,14 +97,6 @@ def title_ok(t):
     return bool(TITLE_RE.match(t or ""))
 
 
-def title_prompt(ticket, inp, desc):
-    p = [f"Current title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
-    if inp.get("messages"): p.append("Commit messages:\n" + inp["messages"])
-    p += [f"Merge request title: {m['title']}" for m in inp.get("mrs") or []]
-    if desc: p.append("Description of the change:\n" + desc)
-    return "\n\n".join(p)
-
-
 def clean_title(s):
     s = (s or "").strip().splitlines()[0].strip() if (s or "").strip() else ""
     s = s.strip("\"'`*# ").strip()
@@ -163,17 +105,17 @@ def clean_title(s):
     return s.rstrip(".").strip()
 
 
-def short_title(ticket, inp, desc, model, base):
+def short_title(inp, model, base):
     """-> (title, model): asks once more when the first is over llm.titleMaxChars or does not follow the pattern."""
-    user, system = title_prompt(ticket, inp, desc), with_rule(TITLE_SYSTEM, inp)
-    t, m = complete(user, model, base, system)
+    user = prompt(inp)
+    t, m = complete(user, model, base, TITLE_SYSTEM)
     t = clean_title(t)
     issues = ([f"it is too long ({len(t)} characters, at most {TITLE_MAX})"] if len(t) > TITLE_MAX else []) + \
              ([f"it does not follow '<Keyword> <Module>: <what changed>' with one of: {', '.join(TITLE_KEYWORDS)}"]
               if not title_ok(t) else [])
     if issues:
         t2, m2 = complete(user + f"\n\nYour previous title was: {t}\nRewrite it: " + "; ".join(issues) + ".",
-                          model, base, system)
+                          model, base, TITLE_SYSTEM)
         t, m = best_title([(t, m), (clean_title(t2), m2)])
     return t, m
 
@@ -213,21 +155,14 @@ def parse_tags(text):
     return [k for _, k in sorted(found)][:MAX_TAGS]
 
 
-def tags_prompt(ticket, inp):
-    p = [f"Title: {ticket['ti']}", f"Type: {ticket['t']}", *tracker_part(inp)]
-    if inp.get("messages"): p.append("Commit messages:\n" + inp["messages"])
-    p += [f"Merge request title: {m['title']}" for m in inp.get("mrs") or []]
-    return "\n\n".join(p)
-
-
-def change_tags(ticket, inp, model, base):
+def change_tags(inp, model, base):
     """-> (tags, model): asks once more when the reply names none of llm.changeTags; [] when the second does not either."""
-    user, system = tags_prompt(ticket, inp), with_rule(TAGS_SYSTEM, inp)
-    t, m = complete(user, model, base, system)
+    user = prompt(inp)
+    t, m = complete(user, model, base, TAGS_SYSTEM)
     tags = parse_tags(t)
     if not tags:
         t, m = complete(user + f"\n\nYour previous answer was: {t}\nIt names none of the listed components. "
-                        "Reply with names from the list only, separated by commas.", model, base, system)
+                        "Reply with names from the list only, separated by commas.", model, base, TAGS_SYSTEM)
         tags = parse_tags(t)
     return tags, m
 
@@ -284,6 +219,25 @@ def complete(user, model, base, system=SYSTEM):
             raise SystemExit("stopped")
 
 
+def work(data, raw, titles, tickets):
+    """{key: {id, ti, title, messages, commits}} for every ticket and ticketless change of the changelog.
+    key: the ticket ID (the commits of every change naming it), else "commit:<first sha>" (every commit of the change)."""
+    full = {h[:10]: h for h in raw.get("commits") or {}}
+    shas = {}
+    for e in data["entries"]:
+        for k in e["k"]:
+            shas.setdefault(k, []).extend(c for c in e["c"] if c not in shas.get(k, []))
+    out = {}
+    for r in data["releases"]:
+        for t in r["tickets"]:
+            out.setdefault(t["id"], dict(id=t["id"], ti=t["ti"], title=titles.get(t["id"]), commits=shas.get(t["id"], [])))
+    for cid, e in ticketless(data).items():
+        out[cid] = dict(id=cid, ti=e["ti"], title=None, commits=list(e["c"]))
+    for w in out.values():
+        w["messages"] = messages([full.get(c, c) for c in w["commits"]], raw.get("commits") or {}, tickets)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=LLM["model"])
@@ -300,33 +254,29 @@ def main():
 
     data = load_doc(CFG)
     if "releases" not in data:
-        sys.exit(f"no releases in {CFG['paths']['data']}: run build first")
-    ap_ = path(CFG, "data")
-    ai = load_cache(CFG)
-    commits = {}
-    for e in data["entries"]:
-        for k in e["k"]:
-            commits.setdefault(k, []).extend(c for c in e["c"] if c not in commits.get(k, []))
-    tickets = {}
-    for r in data["releases"]:
-        for t in r["tickets"]:
-            tickets.setdefault(t["id"], t)
-    # then the ticketless changes, written from their first commit's message alone
-    for cid, e in ticketless(data).items():
-        tickets[cid] = dict(id=cid, ti=e["ti"], t=e["t"]); commits[cid] = [e["c"][0]]
+        sys.exit(f"no releases in {os.path.relpath(path(CFG, 'changes'))}: run process first")
+    raw = load_raw(CFG)
+    if "commits" not in raw:
+        sys.exit(f"no commits in {os.path.relpath(path(CFG, 'raw'))}: run fetch first")
+    try:
+        tickets = Tickets(CFG["dedup"].get("ticketPatterns"))
+    except ValueError as e:
+        sys.exit(str(e))
+    ap_ = path(CFG, "changes")
+    ai = data.setdefault("ai", {})
+    changes = work(data, raw, load_titles(CFG), tickets)
     want_tags = bool(TAGS)
     need_desc = lambda i: not valid_text((ai.get(i) or {}).get("desc"))
     need_title = lambda i: not valid_text((ai.get(i) or {}).get("title"))
     need_tags = lambda i: want_tags and not (ai.get(i) or {}).get("tags")
-    todo = [t for i, t in tickets.items() if need_desc(i) or need_title(i) or need_tags(i)]
-    print(f"{len(todo)} change(s) to do: {sum(need_desc(t['id']) for t in todo)} description(s), "
-          f"{sum(need_title(t['id']) for t in todo)} short title(s), {sum(need_tags(t['id']) for t in todo)} tag set(s); "
-          f"{len(ai)} change(s) with AI text in {os.path.relpath(cache_path(CFG))}", flush=True)
+    todo = [w for i, w in changes.items() if need_desc(i) or need_title(i) or need_tags(i)]
+    print(f"{len(todo)} change(s) to do: {sum(need_desc(w['id']) for w in todo)} description(s), "
+          f"{sum(need_title(w['id']) for w in todo)} short title(s), {sum(need_tags(w['id']) for w in todo)} tag set(s); "
+          f"{len(ai)} change(s) with AI text in {os.path.relpath(ap_)}", flush=True)
 
     print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} workers={a.workers} "
           f"retries=until success tags={want_tags}", flush=True)
     lock = LOCK
-    trk = Tracker(CFG, False)
     done = dict(changes=0, desc=0, title=0, tags=0, failed=0, skipped=0)
     errors = []
 
@@ -335,39 +285,33 @@ def main():
         done["changes"] += 1
         print(f"{done['changes']}/{len(todo)}", flush=True)
 
-    def one(t):
-        i = t["id"]
-        inp = inputs(data, i, commits.get(i, []), False)
-        trk_data, trk_err = tracker_data(trk, i)
-        if trk_err and VERBOSE:
-            with lock: print(f"  {i}: no tracker data, written from MRs and commits: {trk_err}", flush=True)
-        inp = dict(inp, tracker=trk_data)
+    def one(w):
+        i = w["id"]
         nd, nt, ng = need_desc(i), need_title(i), need_tags(i)
         if VERBOSE:
             with lock:
-                print(f"{i}: {len(inp['mrs'])} MR, {len(inp['commits'])} commit(s)"
-                      + (f", {TRACKER_NAME} ticket" if inp["tracker"] else "") + (" (commit-only prompts)" if commit_only(inp) else "") + "; "
-                      + " + ".join(w for w, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
-        if not inp["mrs"] and not inp.get("messages") and not inp["tracker"]:
+                print(f"{i}: {len(w['commits'])} commit(s)" + (", ticket title" if w["title"] else "") + "; "
+                      + " + ".join(x for x, on in (("description", nd), ("title", nt), ("tags", ng)) if on), flush=True)
+        if not w["messages"]:
             with lock:
-                if VERBOSE: print(f"  {i}: no inputs, skipped", flush=True)
+                if VERBOSE: print(f"  {i}: no commit messages, skipped", flush=True)
                 done["skipped"] += 1
                 progress()
             return
         rec = dict(ai.get(i) or {})
+        now = lambda: datetime.datetime.now().isoformat(timespec="seconds")
         try:
             if nd:
-                desc, model = complete(prompt(t, inp), a.model, a.base_url, COMMIT_ONLY_SYSTEM if commit_only(inp) else SYSTEM)
-                rec.update(desc=desc, model=model, at=datetime.datetime.now().isoformat(timespec="seconds"),
-                           inputs=dict(mrs=[m["iid"] for m in inp["mrs"]], commits=len(inp["commits"])))
+                desc, model = complete(prompt(w), a.model, a.base_url, SYSTEM)
+                rec.update(desc=desc, model=model, at=now(), inputs=dict(commits=len(w["commits"]), ticketTitle=bool(w["title"])))
             if nt:
-                title, model = short_title(t, inp, rec.get("desc"), a.model, a.base_url)
+                title, model = short_title(w, a.model, a.base_url)
                 if title:
-                    rec.update(title=title, titleModel=model, titleAt=datetime.datetime.now().isoformat(timespec="seconds"))
-            if ng:  # the short title, when there is one, names the module: a good hint for the component
-                tags, model = change_tags(dict(t, ti=rec.get("title") or t["ti"]), inp, a.model, a.base_url)
+                    rec.update(title=title, titleModel=model, titleAt=now())
+            if ng:
+                tags, model = change_tags(w, a.model, a.base_url)
                 if tags:
-                    rec.update(tags=tags, tagsModel=model, tagsAt=datetime.datetime.now().isoformat(timespec="seconds"))
+                    rec.update(tags=tags, tagsModel=model, tagsAt=now())
                 elif VERBOSE:
                     with lock: print(f"  {i}: the LLM named none of llm.changeTags; no tags written", flush=True)
         except BaseException as e:  # LLM failures are retried in complete(), so this is another error (e.g. llm.baseUrl) or Ctrl+C
@@ -376,19 +320,19 @@ def main():
                 done["failed"] += 1
                 errors.append(f"{i}: {e}")
             if rec != (ai.get(i) or {}):  # keep what was written before the failed call
-                with lock: ai[i] = rec; save_cache(CFG, ai); save(ap_, data)
+                with lock: ai[i] = rec; save(ap_, data)
             return
         with lock:
             ai[i] = rec
-            save_cache(CFG, ai); save(ap_, data)  # after each ticket, so a stopped run keeps its progress (AI text, inputs)
+            save(ap_, data)  # after each change, so a stopped run keeps its progress
             done["desc"] += nd; done["title"] += bool(nt and rec.get("title")); done["tags"] += bool(ng and rec.get("tags"))
-            if VERBOSE and nt: print(f"  {i}: {t['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
+            if VERBOSE and nt: print(f"  {i}: {w['ti']!r}\n    -> {rec.get('title')!r} ({len(rec.get('title') or '')} chars)", flush=True)
             if VERBOSE and ng and rec.get("tags"): print(f"  {i}: tags: {', '.join(rec['tags'])}", flush=True)
             progress()
-        time.sleep(LLM["delaySeconds"])
+        time.sleep(LLM.get("delaySeconds", 0))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
-        jobs = [pool.submit(one, t) for t in todo]
+        jobs = [pool.submit(one, w) for w in todo]
         try:
             while concurrent.futures.wait(jobs, timeout=1).not_done: pass  # short waits: Windows ignores Ctrl+C during a long one
         except KeyboardInterrupt:
@@ -396,7 +340,6 @@ def main():
             pool.shutdown(wait=False, cancel_futures=True)
             raise
         for j in jobs: j.result()  # raises what a worker did not handle
-    with lock: save(ap_, data)  # inputs fetched for skipped or failed tickets
     print(f"done: {done['desc']} description(s), {done['title']} title(s), {done['tags']} tag set(s) written, "
           f"{done['failed']} failed{f' (first: {errors[0]})' if errors else ''}, {done['skipped']} skipped; {sum(1 for v in ai.values() if v.get('desc'))} described, "
           f"{sum(1 for v in ai.values() if v.get('title'))} titled, {sum(1 for v in ai.values() if v.get('tags'))} tagged in total")

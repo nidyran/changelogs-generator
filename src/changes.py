@@ -4,6 +4,7 @@ Only commit metadata is used (sha, dates, subject, ancestry), never the content 
 """
 import re
 from collections import defaultdict
+from difflib import SequenceMatcher
 from common import vkey
 
 DAY = 86400
@@ -47,16 +48,23 @@ def norm(subject, ticket_re):
     return re.sub(r"[^a-z0-9]+", " ", ticket_re.sub("", s).lower()).strip()
 
 
+def similar(a, b, threshold):
+    """Two normalized commit messages say the same: equal, or (threshold < 1) a difflib ratio of at least threshold."""
+    return bool(a and b) and (a == b or (threshold < 1 and SequenceMatcher(None, a, b).ratio() >= threshold))
+
+
 class Changes:
-    """Commits grouped into changes: same commit (sha), same ticket, or same message.
+    """Commits grouped into changes: same commit (sha), same ticket, or a similar message.
 
-    Messages match when both commits were authored at the same second (a cherry-pick keeps the author date), or, from
-    min_words words on, when authored within max_days of the change's first commit. Two changes that both have tickets
-    are never joined by their message."""
+    Messages match when both commits were authored at the same second (a cherry-pick keeps the author date) with the same
+    message, or, from min_words words on, when authored within max_days of the change's first commit with the same or a
+    similar message (difflib ratio >= similarity, config dedup.similarity; 1 = equal messages only). Two changes that both
+    have tickets are never joined by their message."""
 
-    def __init__(self, ticket_re, min_words, max_days):
-        self.ticket_re, self.min_words, self.max_days = ticket_re, min_words, max_days
+    def __init__(self, ticket_re, min_words, max_days, similarity=1.0):
+        self.ticket_re, self.min_words, self.max_days, self.similarity = ticket_re, min_words, max_days, similarity
         self.entries = []
+        self.by_word = defaultdict(dict)      # word of a change's first message -> {id(change): change}, for similar messages
         self.by_sha, self.by_ticket = {}, {}
         self.by_message = defaultdict(dict)   # message -> {id(change): change}
         self.by_authored = defaultdict(dict)  # (message, author time) -> {id(change): change}
@@ -75,11 +83,27 @@ class Changes:
             if not (tickets and e["tickets"]):
                 return e
         if len(msg.split()) >= self.min_words:
+            fits = lambda e: not (tickets and e["tickets"]) and abs(authored - self.info[e["commits"][0]][2]) <= self.max_days * DAY
             for e in self.by_message[msg].values():
-                _, first_msg, first_time = self.info[e["commits"][0]]
-                if not (tickets and e["tickets"]) and first_msg == msg and abs(authored - first_time) <= self.max_days * DAY:
+                if fits(e) and self.info[e["commits"][0]][1] == msg:
                     return e
+            if self.similarity < 1:
+                return self._most_similar(msg, fits)
         return None
+
+    def _most_similar(self, msg, fits):
+        """The change whose first message is the most similar to msg (at least dedup.similarity), oldest on a tie.
+        Candidates share one of msg's three rarest words: a similar message differs in a word or two at most."""
+        words = sorted(set(msg.split()), key=lambda w: (len(self.by_word.get(w, ())), w))[:3]
+        cands = {k: e for w in words for k, e in self.by_word.get(w, {}).items()}
+        best, best_ratio = None, 0.0
+        for e in sorted(cands.values(), key=lambda e: self.info[e["commits"][0]][2]):
+            first = self.info[e["commits"][0]][1]
+            if fits(e) and similar(msg, first, self.similarity):
+                ratio = SequenceMatcher(None, msg, first).ratio()
+                if ratio > best_ratio:
+                    best, best_ratio = e, ratio
+        return best
 
     def add(self, version, sha, day, authored, subject, typ, title):
         """Add a commit (authored: epoch seconds) -> (its change, whether the change is new)."""
@@ -90,6 +114,9 @@ class Changes:
             e = dict(version=version, type=typ, tickets=tickets, title=title.strip() or subject.strip() or "(no commit message)",
                      subjects=[subject], commits=[], date=day, authors=[], also=[])
             self.entries.append(e)
+            if len(msg.split()) >= self.min_words:
+                for w in set(msg.split()):
+                    self.by_word[w][id(e)] = e
         elif set(tickets) - set(e["tickets"]):
             # a ticketless change whose ported commit names the ticket, or a change found through one of its tickets
             # by a commit that also names another: keep every ticket, none is dropped from the page
@@ -112,30 +139,34 @@ class Changes:
             self.by_authored[msg, authored][id(e)] = e
         return e, new
 
+    def related(self, h1, h2):
+        """Two commits are the same work: by ticket when both name tickets (one in common), else by a similar message."""
+        (t1, m1, _), (t2, m2, _) = self.info[h1], self.info[h2]
+        if t1 and t2:
+            return not set(t1).isdisjoint(t2)
+        return similar(m1, m2, self.similarity)
+
     def backports(self, e, line_of, history):
         """{version: [versions of newer lines it was ported from]}, {} when nothing in the change is a backport.
 
-        A commit is a backport when a newer line has another commit with the same ticket or message, and neither line's
-        history contains the other's commit. Inherited commits (in the history of both lines), and fixes merged from a
-        support branch into a newer line, are therefore not backports.
-        line_of: version -> line; history: line -> set of every sha reachable from that line."""
+        A commit is a backport when a newer line has another, related commit (same ticket; when either has no ticket, a
+        similar message), and neither line's history contains the other's commit. Inherited commits (in the history of
+        both lines), and fixes merged from a support branch into a newer line, are therefore not backports.
+        line_of: version -> line; history: line -> set of the shas reachable from that line (at least those of the ranges)."""
         if len({line_of[v] for v in (e["version"], *e["also"])}) < 2:
             return {}
-        related = defaultdict(lambda: defaultdict(set))  # ticket or message -> line -> commits
-        for h in e["commits"]:
-            tickets, msg, _ = self.info[h]
-            for key in [("T", t) for t in tickets] + ([("M", msg)] if msg else []):
-                for v in self.where[h]:
-                    related[key][line_of[v]].add(h)
         out = defaultdict(set)
-        for lines in related.values():
-            for a in lines:
-                for b in lines:
-                    if not vkey(a) or vkey(b) <= vkey(a):  # an environment branch (line "qa") is neither a source nor a target of a port
-                        continue
-                    ported, source = lines[a] - history[b], lines[b] - history[a]
-                    if ported and source:
-                        sources = {w for h in source for w in self.where[h] if line_of[w] == b}
-                        for v in {v for h in ported for v in self.where[h] if line_of[v] == a}:
-                            out[v] |= sources
+        for h1 in e["commits"]:
+            for h2 in e["commits"]:
+                if h1 == h2 or not self.related(h1, h2):
+                    continue
+                for a in {line_of[v] for v in self.where[h1]}:
+                    for b in {line_of[v] for v in self.where[h2]}:
+                        if not vkey(a) or vkey(b) <= vkey(a):  # an environment branch (line "qa") is neither a source nor a target of a port
+                            continue
+                        if h1 not in history[b] and h2 not in history[a]:
+                            sources = {w for w in self.where[h2] if line_of[w] == b}
+                            for v in self.where[h1]:
+                                if line_of[v] == a:
+                                    out[v] |= sources
         return {v: sorted(ws, key=vkey) for v, ws in out.items()}

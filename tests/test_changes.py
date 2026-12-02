@@ -193,9 +193,94 @@ class GroupingTest(unittest.TestCase):
         self.assertIs(a, self.add("a", "wip", 0, "1.1.0"))
         self.assertEqual((a["commits"], a["also"]), (["a"], ["1.1.0"]))
 
+    def test_commit_reapplied_by_a_bad_merge_is_one_change(self):
+        """GRP-10: a rebase or re-merge gives the same commit a new sha but keeps its message and author time: one change,
+        whatever the message length, however late the copy lands, with similarity on or off."""
+        for similarity in (1.0, 0.9):
+            self.c = Changes(TICKET, 3, 120, similarity)
+            for msg in ("fix: keep the user session alive while idle", "wip"):
+                a = self.c.add("1.0.0", msg + "1", "2026-01-01", 5 * DAY, msg, "fix", msg)[0]
+                b = self.c.add("1.0.0", msg + "2", "2026-09-01", 5 * DAY, msg, "fix", msg)[0]  # committed months later
+                self.assertIs(a, b, (similarity, msg))
+                self.assertEqual((a["commits"], a["also"]), ([msg + "1", msg + "2"], []))
+            self.assertEqual(len(self.c.entries), 2)
+
+
+class SimilarityTest(unittest.TestCase):
+    """SIM-01..05: dedup.similarity groups ticketless commits whose messages are close, not only equal."""
+
+    def changes(self, similarity):
+        self.c = Changes(TICKET, 3, 120, similarity)
+
+    def add(self, sha, subject, day=0, version="1.0.0"):
+        return self.c.add(version, sha, "2026-01-01", day * DAY, subject, "fix", subject)[0]
+
+    def test_similar_message_joins(self):
+        self.changes(0.9)
+        a = self.add("a", "fix: keep the user session alive while idle")
+        self.assertIs(a, self.add("b", "keep the user session alive when idle", 3, "1.1.0"))  # ratio 0.96
+        self.assertEqual((a["commits"], a["also"]), (["a", "b"], ["1.1.0"]))
+
+    def test_exact_only_at_one(self):
+        self.changes(1.0)
+        a = self.add("a", "fix: keep the user session alive while idle")
+        self.assertIsNot(a, self.add("b", "keep the user session alive when idle", 3))
+        self.assertIs(a, self.add("c", "Keep the user session alive while idle.", 4))  # same message once normalized
+
+    def test_different_message_or_too_late_stays_apart(self):
+        self.changes(0.9)
+        a = self.add("a", "fix: keep the user session alive while idle")
+        self.assertIsNot(a, self.add("b", "fix: show the account balance on login", 1))
+        self.assertIsNot(a, self.add("c", "keep the user session alive when idle", 121))  # past subjectMaxDays
+
+    def test_never_joins_two_tickets(self):
+        self.changes(0.5)
+        a = self.add("a", "PTX-1 keep the user session alive while idle")
+        self.assertIsNot(a, self.add("b", "PTX-2 keep the user session alive when idle"))
+
+    def test_most_similar_wins(self):
+        """Two candidate changes (kept apart by their tickets): the ticketless commit joins the closer one."""
+        self.changes(0.8)
+        far = self.add("a", "PTX-1 keep the user session open while idle")
+        near = self.add("b", "PTX-2 keep the user session alive while idle", 1)
+        self.assertIsNot(far, near)
+        self.assertIs(near, self.add("c", "keep the user session alive when idle", 2))  # ratios 0.865 and 0.96
+
+
+class BackportsTest(unittest.TestCase):
+    """SBP-01..04: a change on two lines is a backport by ticket, else (a commit without ticket) by a similar message."""
+    LINES = {"1.0.1": "1.0", "1.1.0": "1.1"}
+
+    def build(self, similarity, *commits):
+        """commits: (sha, subject, version); history: each line reaches only its own commits."""
+        c = Changes(TICKET, 3, 120, similarity)
+        for n, (sha, subject, version) in enumerate(commits):
+            e = c.add(version, sha, "2026-01-01", n * DAY, subject, "fix", subject)[0]
+        history = {l: {sha for sha, _, v in commits if self.LINES[v] == l} for l in ("1.0", "1.1")}
+        return c, e, history
+
+    def test_by_ticket_whatever_the_wording(self):
+        c, e, h = self.build(0.9, ("a", "PTX-1 fix the login page", "1.1.0"), ("b", "PTX-1 rework the token store", "1.0.1"))
+        self.assertEqual(c.backports(e, self.LINES, h), {"1.0.1": ["1.1.0"]})
+
+    def test_by_similar_message_without_ticket(self):
+        c, e, h = self.build(0.9, ("a", "fix: keep the user session alive while idle", "1.1.0"),
+                             ("b", "keep the user session alive when idle", "1.0.1"))
+        self.assertEqual(len(c.entries), 1)
+        self.assertEqual(c.backports(e, self.LINES, h), {"1.0.1": ["1.1.0"]})
+
+    def test_one_commit_with_ticket_one_without(self):
+        c, e, h = self.build(0.9, ("a", "fix the login page redirect", "1.1.0"), ("b", "PTX-1 fix the login page redirect", "1.0.1"))
+        self.assertEqual((e["tickets"], c.backports(e, self.LINES, h)), (["PTX-1"], {"1.0.1": ["1.1.0"]}))
+
+    def test_inherited_commit_is_not_a_backport(self):
+        c, e, h = self.build(0.9, ("a", "PTX-1 fix the login page", "1.1.0"), ("b", "PTX-1 rework the token store", "1.0.1"))
+        h["1.1"].add("b")  # the newer line reaches the older line's commit: merged forward, not ported
+        self.assertEqual(c.backports(e, self.LINES, h), {})
+
 
 class PipelineTest(unittest.TestCase):
-    """extract + build + render on a small repository: 1.0 (support branch) and develop (1.1)."""
+    """fetch + process + render on a small repository: 1.0 (support branch) and develop (1.1)."""
 
     @classmethod
     def setUpClass(cls):
@@ -271,20 +356,17 @@ class PipelineTest(unittest.TestCase):
         trace = os.path.join(cls.dir, "trace.log")
         run_env = dict(env, CHANGELOG_CONFIG=cfg_file, CHANGELOG_VERBOSE="1", GIT_TRACE=trace, PYTHONIOENCODING="utf-8")
         cls.logs = ""
-        os.makedirs(os.path.join(cls.dir, "out"), exist_ok=True)
-        with open(os.path.join(cls.dir, "out", "ai-data-cache.json"), "w", encoding="utf-8") as f:
-            json.dump({"PTX-2": dict(title="Fix Login: reworded by the model", desc="Text from the model.",
-                                     tags=list(CONFIG["llm"]["changeTags"])[:1])}, f)
-        for step in ("extract", "build", "render"):
-            if step == "render":  # AI results of a ticketless chore, in a release that also has tickets
-                with open(os.path.join(cls.dir, "out", "changelog.json"), encoding="utf-8") as f:
-                    tidy = next(e for e in json.load(f)["entries"] if e["ti"] == "tidy the build")
-                cache = os.path.join(cls.dir, "out", "ai-data-cache.json")
-                with open(cache, encoding="utf-8") as f:
-                    ai = json.load(f)
-                ai["commit:" + tidy["c"][0]] = dict(title="Build Pipeline: ticketless title by the model", desc="Ticketless text from the model.")
-                with open(cache, "w", encoding="utf-8") as f:
-                    json.dump(ai, f)
+        for step in ("fetch", "process", "render"):
+            if step == "render":  # AI results in the changes file's "ai" section, one of them for a ticketless chore in a release that also has tickets
+                data_file = os.path.join(cls.dir, "out", "changes.json")
+                with open(data_file, encoding="utf-8") as f:
+                    d = json.load(f)
+                tidy = next(e for e in d["entries"] if e["ti"] == "tidy the build")
+                d["ai"] = {"PTX-2": dict(title="Fix Login: reworded by the model", desc="Text from the model.",
+                                         tags=list(CONFIG["llm"]["changeTags"])[:1]),
+                           "commit:" + tidy["c"][0]: dict(title="Build Pipeline: ticketless title by the model", desc="Ticketless text from the model.")}
+                with open(data_file, "w", encoding="utf-8") as f:
+                    json.dump(d, f)
             r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], env=run_env,
                                capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
@@ -292,7 +374,7 @@ class PipelineTest(unittest.TestCase):
             cls.logs += r.stdout
         with open(trace, encoding="utf-8") as f:
             cls.trace = f.read()
-        with open(os.path.join(cls.dir, "out", "changelog.json"), encoding="utf-8") as f:
+        with open(os.path.join(cls.dir, "out", "changes.json"), encoding="utf-8") as f:
             cls.doc = json.load(f)
         with open(os.path.join(cls.dir, "out", "changelog.html"), encoding="utf-8") as f:
             cls.html = f.read()

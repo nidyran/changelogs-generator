@@ -1,20 +1,20 @@
-"""Step 4: generate the HTML page from paths.data and paths.aiCache, which it reads but never changes.
+"""Step 4: generate the HTML page from paths.changes, which it reads but never changes.
 
-  paths.data (build sections) + paths.aiCache (LLM descriptions, short titles and tags)
-      -> page data: the build sections, "ai" for the changelog's tickets and ticketless changes, their titles replaced by the AI short titles
-      -> paths.html (template with /*DATA*/null replaced by the page data; the "git" and "inputs" sections are left out)
+  paths.changes (process sections + "ai": LLM descriptions, short titles and tags)
+      -> page data: the process sections, "ai" for the changelog's tickets and ticketless changes, their titles replaced by the AI short titles
+      -> paths.html (template with /*DATA*/null replaced by the page data)
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, log, capped, ai_coverage, load_doc, load_cache, valid_text, ticketless
+from common import config, path, log, capped, ai_coverage, load_doc, valid_text, ticketless
 from enrich import title_issues, TITLE_MAX, TAGS
 
 CFG = config()
 doc = load_doc(CFG)
 if "releases" not in doc:
-    sys.exit(f"no releases in {CFG['paths']['data']}: run build first")
+    sys.exit(f"no releases in {os.path.relpath(path(CFG, 'changes'))}: run process first")
 data = {k: doc[k] for k in ("meta", "releases", "entries", "review", "sources") if k in doc}
-ai = load_cache(CFG)
+ai = doc.get("ai") or {}
 log(f"changelog: {len(data['releases'])} releases, {len(data['entries'])} changes; AI descriptions on file: {len(ai)}")
 
 ids = {t["id"] for r in data["releases"] for t in r["tickets"]}
@@ -69,4 +69,4 @@ if bad:
     log(f"AI short titles to redo: {len(bad)} over llm.titleMaxChars ({TITLE_MAX}) or off the '<Keyword> <Module>: <what changed>' pattern")
     for k in capped(bad):
         log(f"  {k}: {', '.join(bad[k])}" if k in bad else f"  {k}")
-    log("  redo them: remove their \"title\" from the AI cache, then python changelog.py enrich && python changelog.py render")
+    log(f"  redo them: remove their \"title\" from \"ai\" in {os.path.relpath(path(CFG, 'changes'))}, then python changelog.py enrich && python changelog.py render")

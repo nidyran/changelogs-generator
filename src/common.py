@@ -61,9 +61,12 @@ def config():
         return json.load(f)
 
 
+DEFAULT_PATHS = {"raw": "out/raw-data.json", "changes": "out/changes.json", "trackerCache": "out/tracker-data-cache.json"}
+
+
 def path(cfg, key):
-    """Paths in the config are relative to the config file's folder (or absolute)."""
-    return os.path.join(os.path.dirname(config_path()), cfg["paths"][key])
+    """Paths in the config are relative to the config file's folder (or absolute); raw, changes and trackerCache have defaults."""
+    return os.path.join(os.path.dirname(config_path()), cfg["paths"].get(key) or DEFAULT_PATHS[key])
 
 
 def load(p, default=None):
@@ -113,35 +116,26 @@ def newer_inputs(output, inputs):
     return [p for p in have if os.path.getmtime(p) > t]
 
 
-# One data file (paths.data) holds every step's output, each under its own top-level keys:
-#   extract -> git; build -> meta, releases, entries, review, sources; enrich -> inputs
-# The AI results (description, short title, tags per change) live apart, in the AI cache (paths.aiCache): rebuilding or
-# deleting the data file keeps them, and enrich asks the LLM only about changes the cache does not cover.
-# A step updates only its keys and keeps the rest of the file.
+# Two data files:
+#   paths.raw (out/raw-data.json): what fetch read from git (ranges, commits, reachability); fetch rewrites it whole
+#   paths.changes (out/changes.json): process -> meta, releases, entries, review, sources; enrich -> ai
+# "ai" holds the AI results (description, short title, tags) keyed by ticket ID or "commit:<sha>"; process keeps it, and
+# enrich asks the LLM only about changes it does not cover.
+# A step updates only its keys of changes.json and keeps the rest of the file.
+def load_raw(cfg):
+    return load(path(cfg, "raw"), {})
+
+
 def load_doc(cfg):
-    return load(path(cfg, "data"), {})
+    return load(path(cfg, "changes"), {})
 
 
 def update_doc(cfg, **sections):
-    """Replace the given top-level sections of the data file, keep the others; returns the whole document."""
+    """Replace the given top-level sections of the changes file, keep the others; returns the whole document."""
     doc = load_doc(cfg)
     doc.update(sections)
-    save(path(cfg, "data"), doc)
+    save(path(cfg, "changes"), doc)
     return doc
-
-
-def cache_path(cfg):
-    """The AI results file: paths.aiCache, else out/ai-data-cache.json, relative to the config file's folder."""
-    return os.path.join(os.path.dirname(config_path()), cfg["paths"].get("aiCache", "out/ai-data-cache.json"))
-
-
-def load_cache(cfg):
-    """AI results keyed by ticket ID (or "commit:<sha>"): {desc, title, tags, models, dates}; {} when there is no cache yet."""
-    return load(cache_path(cfg), {})
-
-
-def save_cache(cfg, ai):
-    save(cache_path(cfg), ai)
 
 
 def valid_text(s):

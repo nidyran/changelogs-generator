@@ -36,7 +36,7 @@ class ShortTitleTest(unittest.TestCase):
         def fake(user, model, base, system):
             calls.append(user); return replies[len(calls) - 1], "m"
         enrich.complete = fake
-        return enrich.short_title({"ti": "fix lookup", "t": "fix"}, {"messages": "x"}, None, "m", "b"), calls
+        return enrich.short_title({"messages": "fix: save the lookup value"}, "m", "b"), calls
 
     def test_good_title_one_call(self):
         (t, _), calls = self.run_with(["Fix Lookups: saving works"])

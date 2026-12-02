@@ -3,7 +3,7 @@
 The columns (vertical) view has one column per line (`4.5.x`, `4.4.x`, `qa`, ...). Each column ends with a dashed box that says
 where the line starts, taken from the line's oldest release (earliest date, a tag before an unreleased range on the same date):
 the fork point and the tag or branch the line was cut from. Logic: `lineStart(l, rs)` in `template/changelog.html` (uses the
-release's `frm` and `fk` from `build`), placed in the last grid row by `render()`. Unit test: `test_line_start_box` in
+release's `frm` and `fk` from `process`), placed in the last grid row by `render()`. Unit test: `test_line_start_box` in
 `tests/test_template_script.py`.
 
 | ID | Preconditions | Steps | Expected Result |

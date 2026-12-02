@@ -19,7 +19,8 @@ class ExampleConfigTest(unittest.TestCase):
         self.assertTrue(self.cfg["llm"]["changeTags"])
         self.assertIn("trackerNotes", self.cfg["paths"])
         self.assertIn("{id}", self.cfg["tracker"]["api"]["url"])
-        self.assertEqual({"aiCache", "trackerCache"} - set(self.cfg["paths"]), set())
+        self.assertIn("trackerCache", self.cfg["paths"])
+        self.assertNotIn("aiCache", self.cfg["paths"])  # the AI results live in the data file's "ai" section
 
     def test_no_product_names_in_code(self):
         """The engine names no product or tracker: those come from the config."""
