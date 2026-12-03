@@ -27,6 +27,19 @@ LLM = CFG["llm"]
 
 TEMPERATURE = setting(LLM.get("temperature"), "temperature", float, 0, 2, DEFAULT_TEMPERATURE)
 MAX_TOKENS = setting(LLM.get("maxTokens"), "maxTokens", int, 1, 1_000_000, DEFAULT_MAX_TOKENS)  # output tokens of one reply
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high")
+
+
+def reasoning_effort(value):
+    """llm.reasoningEffort: None when missing or null (the field is not sent), else one of REASONING_EFFORTS."""
+    if value is None:
+        return None
+    if value not in REASONING_EFFORTS:
+        raise SystemExit(f"llm.reasoningEffort must be one of {', '.join(REASONING_EFFORTS)}, got {value!r}")
+    return value
+
+
+REASONING_EFFORT = reasoning_effort(LLM.get("reasoningEffort"))  # sent as reasoning_effort; "none" turns reasoning off
 
 SYSTEM = LLM["systemPrompt"]
 MAX_TEXT = LLM.get("maxTextChars", 4000)
@@ -192,6 +205,7 @@ def complete(user, model, base, system=SYSTEM):
     the call succeeds, with no limit: only Ctrl+C or killing the run ends it."""
     key = os.environ.get(LLM["apiKeyEnv"], "")
     body = json.dumps(dict(model=model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
+                           **({"reasoning_effort": REASONING_EFFORT} if REASONING_EFFORT else {}),
                            messages=[dict(role="system", content=system), dict(role="user", content=user)])).encode()
     req = urllib.request.Request(endpoint(base) + "/chat/completions", data=body, method="POST",
                                  headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + key} if key else {})})
@@ -274,7 +288,7 @@ def main():
           f"{sum(need_title(w['id']) for w in todo)} short title(s), {sum(need_tags(w['id']) for w in todo)} tag set(s); "
           f"{len(ai)} change(s) with AI text in {os.path.relpath(ap_)}", flush=True)
 
-    print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} workers={a.workers} "
+    print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} reasoning_effort={REASONING_EFFORT or 'not sent'} workers={a.workers} "
           f"retries=until success tags={want_tags}", flush=True)
     lock = LOCK
     done = dict(changes=0, desc=0, title=0, tags=0, failed=0, skipped=0)

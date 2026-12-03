@@ -88,6 +88,32 @@ class LlmSettingsTest(unittest.TestCase):
             enrich.complete("u", "m", "localhost:1/v1")
         self.assertEqual((sent[0]["temperature"], sent[0]["max_tokens"]), (0.55, 321))
 
+    def test_request_carries_reasoning_effort_only_when_set(self):
+        sent = []
+        def urlopen(req, timeout):
+            sent.append(json.loads(req.data))
+            return ok("Done")
+        with mock.patch("urllib.request.urlopen", side_effect=urlopen):
+            with mock.patch.object(enrich, "REASONING_EFFORT", "none"):
+                enrich.complete("u", "m", "localhost:1/v1")
+            with mock.patch.object(enrich, "REASONING_EFFORT", None):
+                enrich.complete("u", "m", "localhost:1/v1")
+        self.assertEqual(sent[0]["reasoning_effort"], "none")
+        self.assertNotIn("reasoning_effort", sent[1])
+
+    def test_reasoning_effort_values(self):
+        self.assertIsNone(enrich.reasoning_effort(None))
+        for v in enrich.REASONING_EFFORTS:
+            self.assertEqual(enrich.reasoning_effort(v), v)
+        for v in ("off", "max", "", 0, True):
+            with self.assertRaises(SystemExit, msg=v) as e:
+                enrich.reasoning_effort(v)
+            self.assertIn("llm.reasoningEffort", str(e.exception))
+
+    def test_shipped_config_turns_reasoning_off(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["llm"]["reasoningEffort"], "none")
+
     def test_shipped_config_uses_defaults_when_keys_are_absent(self):
         self.assertEqual((enrich.DEFAULT_TEMPERATURE, enrich.DEFAULT_MAX_TOKENS), (0.2, 2048))
 

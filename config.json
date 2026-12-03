@@ -122,6 +122,7 @@
     "apiKeyEnv": "LLM_API_KEY",
     "temperature": 0.2,
     "maxTokens": 2048,
+    "reasoningEffort": "none",
     "delaySeconds": 3,
     "maxTextChars": 4000,
     "systemPrompt": "You write release-note entries for a software product. You get the commit messages of one change and, when known, the title of its issue-tracker ticket. In 1 to 3 plain sentences, say what changed for an integrator reading the changelog, using only what they state. Do not add causes, benefits, impact or affected areas they do not state. Mention upgrade steps (configuration, migration, API change) only if they state them; otherwise do not mention upgrading at all. No headings, no bullet points, no ticket IDs, no markdown.",

@@ -101,7 +101,7 @@ its progress when stopped: run `enrich` again to go on.
 
 Every call of a change (description, title, tags) gets the same prompt: an optional `Ticket title: <tracker title>` line, then `Commit messages:` and every distinct full commit message (subject and body, from `paths.raw`) with the ticket IDs removed, joined by `---` and truncated at `llm.maxTextChars`. A ticket's prompt uses the commits of every change naming it. Changes with no commit message are skipped. Text already in `ai` is kept: to redo a change, remove its entry from `ai` in the data file and run `enrich`.
 
-Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run.
+Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run. `llm.reasoningEffort` (`none`, `minimal`, `low`, `medium` or `high`; shipped as `none`) is sent as `reasoning_effort`; without it the field is not sent and the model's default applies.
 
 ### Run log
 

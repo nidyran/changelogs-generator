@@ -54,3 +54,6 @@ until it succeeds, whatever the failure (`llm.retries` only limits the tracker r
 | LLM-02 | `llm.temperature` 0, `llm.maxTokens` 512 | `enrich` | Requests carry 0 and 512 (0 is a value, not missing) |
 | LLM-03 | `--temperature 0.7 --max-tokens 300` with other values in the config | `enrich` | The flags win for that run |
 | LLM-04 | `llm.temperature` 3, `"hot"` or `true`; `llm.maxTokens` 0, 12.5 or -5 | `enrich` | Stops before any call: `llm.<name> must be a ... number from <lo> to <hi>` |
+| LLM-05 | `llm.reasoningEffort` `"none"` (shipped `config.json`) | `enrich` | Requests carry `reasoning_effort: "none"` (reasoning off where the model supports it) |
+| LLM-06 | `llm.reasoningEffort` missing or `null` | `enrich` | Requests have no `reasoning_effort` field (the model's default applies) |
+| LLM-07 | `llm.reasoningEffort` `"off"`, `"max"`, `""`, `0` or `true` | `enrich` | Stops before any call: `llm.reasoningEffort must be one of none, minimal, low, medium, high` |
