@@ -26,7 +26,7 @@ paths in it are relative to the config file's folder) and set:
 | `repo`, `gitlabUrl` | local clone, GitLab project URL |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the tracker link (`{id}` in the URL); listed prefixes get no link |
 | `topics` | `{name: regex}` grouping each release's changes (case-insensitive, first match wins, else Other) |
-| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release range starts (optional `firstFrom`; without it, the whole history up to the first tag) |
+| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release range is the whole history up to the first tag) |
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a test-environment branch (e.g. `release/qa`), shown as an unreleased column of its own, never a backport source or target |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
@@ -47,11 +47,12 @@ python changelog.py --config <cfg> fetch
 
 The only step that reads git. It writes `paths.raw` (`out/raw-data.json`), rewritten whole:
 `ranges` (each with `snap`, the snapshot label of an unreleased range, and `fk`, its lineage), `rangeCommits` (version -> shas, newest first),
-`commits` (sha -> day, author time, author name and email with `.mailmap` applied, subject, body) and `reach` (per line, the range shas
-reachable from it). Every non-merge commit is kept; `dedup.excludePatterns` are applied by `process`, so changing them needs no new fetch
+`commits` (sha -> day, author time, author name and email with `.mailmap` applied, subject, body), `reach` (per line, the range shas
+reachable from it), `tags` (the release tags in version order) and `inTags` (sha -> hex bit mask of the tags whose history holds it,
+from one `rev-list --topo-order --parents` walk; see `test-scenarios/release-tags.md`). Every non-merge commit is kept; `dedup.excludePatterns` are applied by `process`, so changing them needs no new fetch
 (only the commit counts in `fk` leave out the commits they match when `fetch` runs).
 
-- **Ranges, not the whole history**: each release tag from the previous tag (all tags sorted by version; the first starts at `firstFrom`, or at the root commit without it); each support branch from the last tag of its line to the branch (unreleased); develop from `versions.develop.from` to `versions.develop.ref` (unreleased); environment branches likewise; merge commits are excluded (`--no-merges`)
+- **Ranges, not the whole history**: each release tag from the previous tag (all tags sorted by version; the first starts at the root commit); each support branch from the last tag of its line to the branch (unreleased); develop from `versions.develop.from` to `versions.develop.ref` (unreleased); environment branches likewise; merge commits are excluded (`--no-merges`)
 - **Lineage** (`fk`): the fork point with the head before it (`git merge-base`), the last release before the fork (`base`, `after` commits), new commits (`ahead`), commits of the previous head left out (`behind`) and the releases of its line left out (`missing`); commits matching `dedup.excludePatterns` are not counted. The page shows it under each release header
 - **Ticket titles**: with `tracker.api` set, the titles of the tickets named by the subjects of the commits that are not excluded are read from the tracker (token in the environment variable named in `tracker.api.headers`) into `paths.trackerCache` (`{ID: "title"}`, `null` for a ticket not found; scenarios: `test-scenarios/tracker-data.md`). A ticket is fetched once; a failed request is logged and the others go on; an unset or refused token stops the title loading (logged), and `fetch` still succeeds
 
@@ -82,7 +83,8 @@ section of the same file, written by `enrich`, so running `process` again never 
 7. **Backports**: a version is marked when a newer line has a different, related commit, and neither
    line's history (`reach` in `paths.raw`) contains the other's commit. Two commits of a change are related by ticket when both name tickets (one in common), otherwise by a similar message. Commits inherited from a common branch and fixes merged into
    the newer line are not marked. Stored in `backports`, then `entries[].bp` (`{version: [newer versions]}`); the page shows a
-   `backport` badge. A port is inferred, not proven: two separate fixes for one ticket, or sharing a common message, can be
+   `backport` badge. Each change also lists the release tags whose history holds one of its commits: `entries[].tg`
+   (`[]` = only on branches so far), shown in the hover card as runs (`4.3.2 – 4.3.12, 4.4.0 – 4.4.2`). A port is inferred, not proven: two separate fixes for one ticket, or sharing a common message, can be
    marked, and a port with another message and no shared ticket is not.
 
 Then, in the same step:
@@ -98,25 +100,27 @@ Then, in the same step:
   Names that differ only in case are merged into the most used spelling. `process` logs every rename (`'raw' -> 'shown' (alias | same email | same name, other case)`). It also prints a `WARNING` listing each invalid name with its email and commit count, which is what to map in `authors.aliases`. Those names (without emails) also go to `review.invalidAuthors`, which the page's Review section shows.
 - names the unreleased snapshot version from the `snap` label that `fetch` read from the branch's `pom.xml`
 - `paths.trackerNotes` (release-note tickets exported from the tracker) is optional: without it, titles and types come from the commits
-- copies `title`, the tracker name, `versions.firstFrom` and `topics` into `meta` for the page
+- copies `title`, the tracker name and `topics` into `meta` for the page
 
-## 5. Enrich (optional): AI descriptions, short titles and tags -> `ai` in `out/changes.json`
+## 5. Enrich (optional): AI descriptions, short titles and tags -> `out/ai-data.jsonl`
 
 Each change's prompt is an optional `Ticket title: <tracker title>` (from `paths.trackerCache`, filled by `fetch`), then `Commit messages:` and every distinct full commit message (subject and body, from `paths.raw`) with the ticket IDs removed, joined by `---` and truncated at `llm.maxTextChars`. The same prompt is used for the description, title and tags calls. No merge request or tracker description is read (a ticketless change has no ticket title).
 
 ```bash
-python changelog.py --config <cfg> enrich                  # every ticket and ticketless change with something missing
+python changelog.py --config <cfg> enrich                  # every ticket and ticketless change, every run
 ```
 
 - **per ticket** (the prompt uses the commits of every change naming it), then **per ticketless change** of any type or release (key `commit:<sha>`, its first commit): same description, short title and tags, from all the commits of the change, no tracker title (scenarios: `test-scenarios/ticketless-changes.md`)
-- **title**: a second LLM call (`llm.titleSystemPrompt`) writes a title following `<Keyword> <Module>: <what changed>`, the keyword being one of `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Configure, Migrate, Refactor, Remove, Revert, Document, Test, Build; the list replaces `{keywords}` in the prompt). Its inputs are the same prompt as the description's (ticket title and commit messages). A title over `llm.titleMaxChars` (110) or not following the pattern is asked for once more; the better answer is kept: on the pattern first, then within the limit, then (both over it) the shorter one; otherwise the rewrite. `render` lists the stored titles still over the limit or off the pattern, to redo by removing their `title` from `ai` in the data file and running `enrich` again. The answer is cleaned (first line only, no quotes, markdown, `Title:` prefix, ticket IDs or trailing period) and stored as `title`, `titleModel`, `titleAt` beside `desc`
+- **title**: a second LLM call (`llm.titleSystemPrompt`) writes a title following `<Keyword> <Module>: <what changed>`, the keyword being one of `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Configure, Migrate, Refactor, Remove, Revert, Document, Test, Build; the list replaces `{keywords}` in the prompt). Its inputs are the same prompt as the description's (ticket title and commit messages). A title over `llm.titleMaxChars` (110) or not following the pattern is asked for once more; the better answer is kept: on the pattern first, then within the limit, then (both over it) the shorter one; otherwise the rewrite. `render` lists the stored titles still over the limit or off the pattern (run `enrich` again to redo them). The answer is cleaned (first line only, no quotes, markdown, `Title:` prefix, ticket IDs or trailing period) and stored as `title`, `titleModel`, `titleAt` beside `desc`
 - **retries**: every LLM call is retried until it succeeds, with no limit, on any failure (rate limit or other HTTP error, network error or timeout, malformed response, invalid reply), waiting `Retry-After` (at most 1 hour) or 5 s, 10 s, 15 s... up to 60 s. The run does not end, and the page is not built, while a call keeps failing; Ctrl+C stops it. `llm.retries` (3) only limits the tracker requests
-- a ticket is to do when it lacks a description or a title: tickets already described only get the title call
+- **output**: `paths.ai` (`out/ai-data.jsonl`), one JSON line per change (`id`, `desc`, `title`, `tags`, models, times, `inputs`), appended as each change finishes; emptied when `enrich` starts, so nothing survives a re-run (repeated prompts are answered by the LLM cache proxy); `process` drops an `ai` section left in `out/changes.json` by an older version
+- **no tracker title** (ticketless changes, tickets the tracker did not name): the description uses `llm.commitOnlySystemPrompt` (else `llm.systemPrompt`), and `llm.commitOnlyRule` is appended to the title and tags prompts
+- every change is sent on every run: description, title and tags
 - the log shows one `done/total` line per finished change; retries, skipped changes and errors are listed only with `--verbose`, but the summary gives the first error
 - with `--verbose`, each written title is logged as `'old title'` -> `'new title' (N chars)`
-- parallel LLM calls (`--workers N` / `llm.workers`, else 5); each description is saved as soon as it is written
+- parallel LLM calls (`--workers N` / `llm.workers`, else 5); each change's line is written as soon as it is done (a failed change keeps what it got)
 - changes with no commit message are skipped
-- options: `--model`, `--base-url`, `--workers`, `--temperature`, `--max-tokens` only; to redo AI text, remove its entries from `ai` in the data file and run `enrich` again
+- options: `--model`, `--base-url`, `--workers`, `--temperature`, `--max-tokens` only; to redo AI text, run `enrich` again
 - sends commit messages and ticket titles to the LLM endpoint
 
 ## 6. Render: `out/changes.json` -> `out/changelog.html`

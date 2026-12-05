@@ -30,7 +30,7 @@ until it succeeds, whatever the failure (`llm.retries` only limits the tracker r
 | TP-07 | Both answers on pattern and over 110 characters | `enrich` (ticket without a title) | Second call says `too long`; the shorter answer is stored |
 | TP-08 | First answer on pattern and too long, rewrite on pattern and within the limit | `enrich` (ticket without a title) | Rewrite stored |
 | TP-09 | First answer off pattern, rewrite empty | `enrich` (ticket without a title) | First answer stored |
-| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. ABC-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`ABC-1711: 146 chars`, `off pattern`) and `redo them: remove their "title" from `ai` in the data file, then python changelog.py enrich && python changelog.py render` |
+| TP-10 | Stored titles over `llm.titleMaxChars` or off pattern (e.g. ABC-1711, 146 chars) | `render` | Log `AI short titles to redo: N ...`, one line per ticket (`ABC-1711: 146 chars`, `off pattern`) and `redo them: python changelog.py enrich && python changelog.py render (enrich asks again about every change)` |
 | TP-11 | Every stored title fine | `render` | No `AI short titles to redo` lines |
 | TP-05 | Keyword without module or text (`Fix: ...`, `Fix Lookups:`) | Pattern check | Rejected |
 | TP-06 | `llm.titleSystemPrompt` contains `{keywords}` | Start `enrich` | Placeholder replaced by every keyword and its meaning |
@@ -41,7 +41,7 @@ until it succeeds, whatever the failure (`llm.retries` only limits the tracker r
 | RT-05 | HTTP 429 with `Retry-After: 30` | `enrich` | Next try after 30 s |
 | RT-06 | HTTP 429 with `Retry-After` as a date | `enrich` | Next try at that date; a past date or unreadable value gives the usual wait |
 | RT-07 | HTTP 429 with `Retry-After` over 1 hour | `enrich` | Next try after 1 hour |
-| RT-08 | LLM endpoint down | `all`, then Ctrl+C | `enrich` keeps retrying and `render` does not start; Ctrl+C stops the run once the requests under way end; finished changes are in `ai` in the data file |
+| RT-08 | LLM endpoint down | `all`, then Ctrl+C | `enrich` keeps retrying and `render` does not start; Ctrl+C stops the run once the requests under way end; the finished changes have their line in `out/ai-data.jsonl` |
 
 ## LLM sampling settings
 

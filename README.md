@@ -15,7 +15,7 @@ link, the topics, the LLM prompts and the component tags. `config.json` is a gen
 ```
 python changelog.py [--config FILE] fetch     # git tags, branches, commits + tracker ticket titles -> out/raw-data.json, out/tracker-data-cache.json
 python changelog.py [--config FILE] process   # out/raw-data.json -> meta, releases, entries, review in out/changes.json (no git, no LLM)
-python changelog.py [--config FILE] enrich    # LLM descriptions, titles and tags -> out/changes.json ("ai")
+python changelog.py [--config FILE] enrich    # LLM descriptions, titles and tags -> out/ai-data.jsonl
 python changelog.py [--config FILE] render    # out/changes.json -> out/changelog.html
 python changelog.py [--config FILE] all       # every step: fetch + process + enrich + render (args go to enrich)
 python changelog.py [--config FILE] all --no-enrich   # fetch + process + render, no LLM
@@ -24,10 +24,12 @@ python changelog.py [--config FILE] all --no-enrich   # fetch + process + render
 `fetch` is the only step that reads git (and the tracker); `out/raw-data.json` (`paths.raw`) is rewritten whole and holds the ranges,
 every non-merge commit (subject and body), which commits each range holds and which are reachable from each line. `process` and
 `enrich` work from it, so changing `dedup.*` needs only `process` again.
-`process` writes `out/changes.json` (`paths.changes`) and updates only its own top-level sections, keeping the others. The AI results
-(description, short title and tags per change) are in its `ai` section, keyed by ticket ID or `commit:<sha>`: `process` keeps them
-(deleting the file loses them), and `enrich` asks the LLM only about changes `ai` does not cover yet. `render` reads the file without
-changing it: it takes the `process` sections plus the AI results of the changes present in the changelog, and generates the HTML.
+`process` writes `out/changes.json` (`paths.changes`) and updates only its own top-level sections, keeping the others (an `ai`
+section left by an older version is dropped). The AI results (description, short title and tags per change) are in `paths.ai` (`out/ai-data.jsonl`):
+one JSON line per change (`{"id": "<ticket ID or commit:<sha>>", ...}`), appended as each change finishes. `enrich` empties it when it
+starts and sends every change again, so no AI result survives a re-run; repeated prompts are answered by the LLM cache proxy in front of
+the model, not by the generator. `render` reads both files without changing them (a later line for the same change adds to it, a cut
+last line is skipped) and generates the HTML.
 
 ## New repository: from zero to the HTML page
 
@@ -39,7 +41,7 @@ Prerequisites: Python 3, `git`, and for `enrich` an OpenAI-compatible LLM endpoi
    - `repo`, `gitlabUrl`: local clone, GitLab project URL
    - `tracker`: `name` (shown on the links), `taskUrl` (`{id}` is replaced by the ticket ID), `exemptPrefixes` (IDs with no link)
    - `topics`: topic name -> regex (case-insensitive, first match wins) grouping the changes of each release; the rest is "Other"
-   - `versions.tagGlob` / `tagRegex` / `firstFrom`: release tags and where the first version starts (`firstFrom` is optional: without it the first release lists the whole history up to its tag)
+   - `versions.tagGlob` / `tagRegex`: release tags; the first release lists the whole history up to its tag (from the project's first commit)
    - `versions.supportBranches`, `versions.develop`, `versions.closedLines`: maintained lines and the unreleased develop version
    - `dedup.ticketPatterns`, the list of regexes matching the repository's ticket IDs (required, no default: each project names its own trackers), and `dedup.excludePatterns`: the only commits left out (commit types follow conventional commits)
    - `llm.*`: endpoint, model, API-key env variable, `workers`, the prompts (name your product in them) and `changeTags`
@@ -68,12 +70,12 @@ LLM about new tickets).
 | `title` | page heading and browser title; the version range (e.g. `1.0.0 → 1.2.0`) is added from the releases |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the issue-tracker link on each ticket (`{id}` in the URL); prefixes listed get no link |
 | `topics` | `{name: regex}`: groups the changes of a release by topic (case-insensitive, first match wins, else "Other") |
-| `versions.tagGlob`, `versions.tagRegex`, `versions.firstFrom` | which tags are releases, and where the first release starts (optional `firstFrom`; without it, at the root commit) |
+| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release starts at the root commit) |
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a branch of a test environment (e.g. `release/qa`) that is no support line. It gets a column of its own, labelled `version`, listing what `ref` has beyond `from` and is not already listed on a release, support branch or develop; it takes no part in backport detection |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
 | `versions.closedLines` | lines no longer supported, with the message shown on the page |
-| `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), `ticketPatterns` (required list of ticket regexes), commit type map, subject-match limits (`subjectMinWords`, `subjectMaxDays`, `similarity`: a commit joins a change whose first message is at least that similar, 0.9 in the example, 1 = identical only) |
+| `dedup.*` | `excludePatterns` (a commit whose subject matches one is left out; every other non-merge commit is listed, with or without a ticket), `ticketPatterns` (required list of ticket regexes), commit type map, subject-match limits (`subjectMinWords`, `subjectMaxDays`, `similarity`: a commit joins a change whose first message is at least that similar, from 0 to 1, 1 = identical only; optional, default 0.7 like `llm.temperature`, so a flow need not declare it) |
 | `authors.aliases` | display name for a git author name or email, e.g. `"=": "Bilel Gharbi"`; process warns about names that are not a full name (`authors.validNameRegex`) |
 | `paths.*` | every input and output file, relative to the config file's folder (`paths.trackerNotes`, tracker release notes, is optional; defaults: `paths.raw` `out/raw-data.json`, `paths.changes` `out/changes.json`, `paths.trackerCache` `out/tracker-data-cache.json`) |
 | `tracker.api` | optional: read each ticket's title from the tracker's REST API for the LLM: `url` (`{id}`), `headers` (`${VAR}` from the environment, e.g. the token), `name` (dotted JSON path of the title), `workers` (4) |
@@ -87,7 +89,7 @@ are in `llm.titleKeywords` (Add, Fix, Improve, Speed up, Secure, Upgrade, Config
 Test, Build); the prompt is `llm.titleSystemPrompt` (`{keywords}` is replaced by the list). A title that does not follow the
 pattern or is over `llm.titleMaxChars` (110) is asked for once more, and the better answer is kept (on pattern, then within
 the limit, then shorter). `render` lists the titles still over the limit or off the pattern, with the command that redoes
-only those (remove their `title` from `ai` in the data file, then run `enrich`). With `llm.replaceTitles` set to `true` the page shows the
+them (run `enrich` again: it asks about every change). With `llm.replaceTitles` set to `true` the page shows the
 AI title and the hover card the original. The page's `AI labels` button shows or hides all AI text (titles, descriptions, tags).
 
 `enrich` also tags each change with the components it touches: 1 to `llm.maxTags` (3) names from `llm.changeTags`
@@ -96,10 +98,12 @@ A reply naming none of them is asked for once more. The page shows the tags next
 tags no longer in the config and logs how many changes are tagged. `llm.tags: false` turns them off.
 
 Ticketless changes, whatever their type or release, get the same description, title and tags as tickets, after them, under
-`commit:<sha>` (their first commit) in `ai` in the data file. They are written from all the commit messages of the change, with no tracker lookup. They can far outnumber the tickets and each takes about 3 LLM calls, so the first run can be long: it keeps
-its progress when stopped: run `enrich` again to go on.
+`commit:<sha>` (their first commit) in `paths.ai`. They are written from all the commit messages of the change, with no tracker lookup.
+They can far outnumber the tickets and each takes about 3 LLM calls; a run sends them all, so its length depends on the LLM cache
+proxy answering the repeated prompts. A change with no tracker title gets `llm.commitOnlySystemPrompt` (else `llm.systemPrompt`) for
+its description, and `llm.commitOnlyRule` appended to the title and tags prompts, so the model does not guess beyond the commits.
 
-Every call of a change (description, title, tags) gets the same prompt: an optional `Ticket title: <tracker title>` line, then `Commit messages:` and every distinct full commit message (subject and body, from `paths.raw`) with the ticket IDs removed, joined by `---` and truncated at `llm.maxTextChars`. A ticket's prompt uses the commits of every change naming it. Changes with no commit message are skipped. Text already in `ai` is kept: to redo a change, remove its entry from `ai` in the data file and run `enrich`.
+Every call of a change (description, title, tags) gets the same prompt: an optional `Ticket title: <tracker title>` line, then `Commit messages:` and every distinct full commit message (subject and body, from `paths.raw`) with the ticket IDs removed, joined by `---` and truncated at `llm.maxTextChars`. A ticket's prompt uses the commits of every change naming it. Changes with no commit message are skipped. Only the IDs matched by `dedup.ticketPatterns` are removed, so `SHA-256` or `UTF-8` stay in the text.
 
 Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run. `llm.reasoningEffort` (`none`, `minimal`, `low`, `medium` or `high`; shipped as `none`) is sent as `reasoning_effort`; without it the field is not sent and the model's default applies.
 
@@ -110,14 +114,14 @@ Every run starts with a `parameters:` block: the command and steps, verbosity, r
 Every LLM call is retried until it succeeds, with no limit, on any failure: rate limit or other HTTP error, network error or
 timeout, a malformed response, or an invalid reply (empty, or a JSON object such as a safety classifier's `{"User Safety": "safe"}`).
 It waits 5 s, 10 s, 15 s... up to 60 s, or what `Retry-After` asks for (seconds or a date, at most 1 hour). `enrich` therefore does
-not end, and `all` does not build the page, while a call keeps failing. Ctrl+C stops it; finished changes stay in `ai` in the data file.
+not end, and `all` does not build the page, while a call keeps failing. Ctrl+C stops it; the lines of the finished changes stay in `paths.ai` until the next `enrich`.
 `llm.retries` (3) only limits the tracker requests.
 
-The ticket titles come from `paths.trackerCache` (`{ID: "title"}`, `null` for a ticket the tracker does not know or refused with an unread prefix; older `{name, desc}` entries are read as their name), filled by `fetch`. The token comes from the environment variable named in `tracker.api.headers`. Tickets already
-in `ai` in the data file keep their text: remove their entries from `ai` in the data file and run `enrich` to write it again with the tracker data.
+The ticket titles come from `paths.trackerCache` (`{ID: "title"}`, `null` for a ticket the tracker does not know or refused with an unread prefix; older `{name, desc}` entries are read as their name), filled by `fetch`. The token comes from the environment variable named in `tracker.api.headers`. Every `enrich`
+uses the titles cached at that time.
 
 It calls `POST <llm.baseUrl>/chat/completions` (OpenAI-compatible) and stores `{desc, model, at, inputs}` (`inputs`: commit count, whether a ticket title was used) under the ticket ID
-in the `ai` section of `out/changes.json`, saving after each ticket. The hover card on each change shows it with an `AI` badge. The card also lists the change's authors, taken from the git history by `fetch` (`%aN`, `.mailmap` applied).
+as one line of `paths.ai`, appended as soon as the change is done. The hover card on each change shows it with an `AI` badge. The card also lists the change's authors, taken from the git history by `fetch` (`%aN`, `.mailmap` applied).
 
 Example: `${LLM_BASE_URL:-localhost:8080/v1}`, model `auto` (`${VAR}` / `${VAR:-default}` are read from the environment;
 `http://` is added when no scheme is given). An API key is sent only if the env variable named by `llm.apiKeyEnv` is set.

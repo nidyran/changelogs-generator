@@ -87,6 +87,32 @@ console.log(JSON.stringify(Object.fromEntries(Object.values(lineCards).flat().ma
         self.assertEqual(rows["4.1.13"], ["0000", "2026-10-05"])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_line_starts_after_its_fork(self):
+        """In the columns view a line's oldest card starts at the line's start (fork point, else the tag it starts from):
+        a change dated before it is placed the day after, never below the "line starts here" point."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const TOP=.*\n for\(const l in lineCards\).*\n", html).group(0) + re.search(r"const place=.*\n", html).group(0)
+        js = """
+const ms=d=>Date.parse(d+"T00:00:00Z");
+const D={releases:[{v:"4.0.3",line:"4.0.x",date:"2023-07-12"},{v:"4.1.0",line:"4.1.x",date:"2023-10-11",frm:"4.0.3",fk:{date:"2023-07-12",behind:0}},
+ {v:"4.1.1",line:"4.1.x",date:"2023-11-02",frm:"4.1.0",fk:{date:"2023-10-11",behind:0}},{v:"4.3.12",line:"4.3.x",date:"2026-11-03"},
+ {v:"4.4.0",line:"4.4.x",date:"2026-07-31",frm:"4.3.12",fk:{date:"2026-05-15",behind:75}},{v:"1.3.0",line:"1.3.x",date:"2026-01-10",frm:"4.0.3"}]};
+const CLOSED={},lineCards={};
+D.releases.forEach(r=>(lineCards[r.line]=lineCards[r.line]||[]).push({r}));
+""" + src + """
+const lo=Object.fromEntries(Object.values(lineCards).flat().map(c=>[c.r.v,c.lo]));
+console.log(JSON.stringify([lo,place("2023-07-04",lo["4.1.0"],"2023-10-11"),place("2023-08-01",lo["4.1.0"],"2023-10-11")]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lo, early, inside = json.loads(r.stdout)
+        self.assertEqual(lo["4.1.0"], "2023-07-12")  # started from 4.0.3: fork point = the 4.0.3 tag
+        self.assertEqual(lo["4.1.1"], "2023-10-11")  # not the oldest card: starts at the card below it
+        self.assertEqual(lo["4.4.0"], "2026-05-15")  # forked from an older point of 4.3.12's history: the fork date
+        self.assertEqual(lo["1.3.0"], "2023-07-12")  # no lineage data: the date of the tag it starts from
+        self.assertEqual(lo["4.0.3"], "0000")  # no start known: unbounded
+        self.assertEqual((early, inside), ("2023-07-13", "2023-08-01"))  # written before 4.0.3, merged after: shown just after it
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_environment_line_heads_the_columns(self):
         """A line without a number (a test environment branch) comes first; numbered lines stay newest first."""
         html = open(TEMPLATE, encoding="utf-8").read()
@@ -134,6 +160,27 @@ console.log(JSON.stringify([tagsOf({ids:[{id:"A-1"}]}),tagsOf({ids:[],c:"abc"}),
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout), [["backend", "api"], ["database"], [], ["backend", "api", "frontend", "database"]])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_release_tags_line(self):
+        """TAG-03: the hover card lists the release tags of a change as runs of consecutive tags of one line."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const TAGV=[\s\S]*?\nfunction tagsLine\(es\)\{[\s\S]*?</div>`\}", html).group(0)
+        js = """const vlink=v=>v;const D={releases:[
+ {v:"4.3.1",line:"4.3.x"},{v:"4.3.2",line:"4.3.x"},{v:"4.3.3",line:"4.3.x"},{v:"4.3.4",line:"4.3.x"},
+ {v:"4.4.0",line:"4.4.x"},{v:"4.4.1",line:"4.4.x"},{v:"4.4.x (unreleased)",line:"4.4.x",un:true}]};
+const relOf={};D.releases.forEach(r=>relOf[r.v]=r);
+""" + src + """
+console.log(JSON.stringify([tagsLine([{tg:["4.3.2","4.3.3"]},{tg:["4.3.4","4.4.0","4.4.1","4.3.2"]}]),
+  tagsLine([{tg:["4.3.1","4.3.3"]}]),tagsLine([{tg:["4.4.1"]}]),tagsLine([{tg:[]}]),tagsLine([{}])]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [
+            '<div class="tcm">In 5 release tags: 4.3.2 – 4.3.4, 4.4.0 – 4.4.1</div>',   # a run stops at the end of a line
+            '<div class="tcm">In 2 release tags: 4.3.1, 4.3.3</div>',
+            '<div class="tcm">In 1 release tag: 4.4.1</div>',
+            '<div class="tcm">In no release tag yet</div>',
+            ""])                                                                         # data of an older process
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_tag_colors(self):

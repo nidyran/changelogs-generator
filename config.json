@@ -2,7 +2,6 @@
   "title": "My Product Changelog",
   "repo": "../my-product",
   "gitlabUrl": "https://gitlab.example.com/my-group/my-product",
-  "glab": "glab",
   "tracker": {
     "name": "Jira",
     "taskUrl": "https://example.atlassian.net/browse/{id}",
@@ -19,7 +18,6 @@
   "versions": {
     "tagGlob": "1.*",
     "tagRegex": "1\\.\\d+\\.\\d+",
-    "firstFrom": "1.0.0",
     "supportBranches": [
       {
         "line": "1.0",
@@ -69,8 +67,8 @@
     ],
     "ticketPatterns": [],
     "subjectMinWords": 3,
-    "subjectMaxDays": 120,
-    "similarity": 0.9,
+    "subjectMaxDays": 365,
+    "similarity": 0.7,
     "commitTypes": {
       "feat": "feature",
       "feature": "feature",

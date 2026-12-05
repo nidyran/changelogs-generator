@@ -8,13 +8,15 @@ paths.raw holds:
   commits       sha -> d (commit day), at (author time, epoch s), an / ae (author name / email, .mailmap applied),
                 s (subject), b (body)
   reach         line -> the range shas reachable from that line's tags and branch (tells a ported commit from an inherited one)
+  tags          the release tags, in version order
+  inTags        sha -> hex bit mask of the release tags whose history holds that range commit (bit i = tags[i]); absent = none
 Every non-merge commit is kept: dedup.excludePatterns are applied by process, so changing them needs no new fetch
 (except for the lineage counts in fk, which leave out the commits they match when fetch runs).
 Ticket titles go to paths.trackerCache (tracker.py), for the tickets named by the subjects of the commits process keeps.
 """
 import subprocess, re, sys, os, time, functools
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, save, log, eta, lineage, vkey
+from common import config, path, save, log, eta, lineage, vkey, tag_masks
 from changes import Tickets, excluder
 from tracker import fetch_titles
 
@@ -28,11 +30,11 @@ def git(*a):
 
 
 VC, DD = CFG["versions"], CFG["dedup"]
-excluded_by = excluder(DD)
 try:
     TICKET = Tickets(DD.get("ticketPatterns"))
 except ValueError as e:
     sys.exit(str(e))
+excluded_by = excluder(DD, TICKET)
 
 tags = [t for t in git("tag", "-l", VC["tagGlob"]).split() if re.fullmatch(VC["tagRegex"], t)]
 tags.sort(key=vkey)
@@ -41,14 +43,20 @@ log("reading tag dates")
 day = lambda ref: git("log", "-1", "--format=%cs", ref).strip()
 
 ranges = []
-prev = VC.get("firstFrom") or ""  # no firstFrom: the first release starts at the root commit (the whole history before it)
+prev = ""  # the first release starts at the project's first commit: its range is the whole history up to its tag
+if VC.get("firstFrom"):
+    log(f"versions.firstFrom ({VC['firstFrom']}) is no longer read: the first release starts at the first commit of the history")
 for t in tags:
     line = ".".join(t.lstrip("v").split(".")[:2]) + ".x"
     ranges.append(dict(version=t, line=line, frm=prev, to=t, unreleased=False, hotfix=len(t.lstrip("v").split(".")) == 4, date=day(t)))
     prev = t
 for sb in VC["supportBranches"]:
     line, br = sb["line"], sb["branch"]
-    last = [t for t in tags if t.lstrip("v").startswith(line + ".")][-1]
+    last = [t for t in tags if t.lstrip("v").startswith(line + ".")]
+    if not last:
+        sys.exit(f"versions.supportBranches: line {line} ({br}) has no release tag yet ({VC['tagGlob']} / {VC['tagRegex']}): "
+                 "its unreleased range starts at the line's last tag; remove the branch until the line is tagged")
+    last = last[-1]
     ranges.append(dict(version=f"{line}.x (unreleased)", line=line + ".x", frm=last, to=br, unreleased=True, hotfix=False, date=day(br)))
 dv = VC["develop"]
 ranges.append(dict(version=dv["version"], line=dv["line"], frm=dv["from"], to=dv["ref"], unreleased=True, hotfix=False, date=day(dv["ref"])))
@@ -92,7 +100,14 @@ for n, r in enumerate(ranges, 1):
 lines = sorted({r["line"] for r in ranges})
 reach = {l: sorted(set(git("rev-list", *sorted({r["to"] for r in ranges if r["line"] == l})).split()) & commits.keys()) for l in lines}
 
-save(path(CFG, "raw"), dict(ranges=ranges, rangeCommits=range_commits, commits=commits, reach=reach))
+# release tags holding each range commit: the whole graph in one rev-list, not one call per tag (44 tags took 77 s)
+t0 = time.monotonic()
+tag_commits = git("rev-parse", *[t + "^{commit}" for t in tags]).split() if tags else []
+masks = tag_masks(git("rev-list", "--topo-order", "--parents", *tag_commits), tag_commits) if tags else {}
+in_tags = {h: format(masks[h], "x") for h in commits if masks.get(h)}
+log(f"release tags: {len(in_tags)}/{len(commits)} commits are in at least one tag ({time.monotonic() - t0:.1f}s)")
+
+save(path(CFG, "raw"), dict(ranges=ranges, rangeCommits=range_commits, commits=commits, reach=reach, tags=tags, inTags=in_tags))
 log(f"wrote {os.path.relpath(path(CFG, 'raw'))}: {len(ranges)} ranges, {len(commits)} commits, {len(lines)} lines")
 
 ids = [t for c in commits.values() if not excluded_by(c["s"]) for t in TICKET.findall(c["s"])]

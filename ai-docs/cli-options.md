@@ -22,7 +22,7 @@ Put them before the step name. They work with every step.
 | `enrich` | `--workers N` | int | `llm.workers`, else 5 (LLM calls in parallel) |
 | `enrich` | `--temperature T` | float | `llm.temperature`, else 0.2 |
 | `enrich` | `--max-tokens N` | int | `llm.maxTokens`, else 2048 (output tokens per reply) |
-| `render` | none | | Renders `paths.changes` (with its `ai` section) into `paths.html` |
+| `render` | none | | Renders `paths.changes` and `paths.ai` into `paths.html` |
 | `all` | `--no-enrich` | flag | Runs only fetch, process and render (no LLM) |
 | `all` | any enrich option | | Passed on to the enrich step (`all` runs fetch, process, enrich, render) |
 

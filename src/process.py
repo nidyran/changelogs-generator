@@ -1,15 +1,17 @@
 """Step 2: turn paths.raw (fetch) into the list of changes; update the meta, releases, entries, review and sources sections
-of paths.changes (out/changes.json). The "ai" section written by enrich.py is kept as it is. No git or network call.
+of paths.changes (out/changes.json); an "ai" section left there by an older version is removed (enrich writes the AI
+results to paths.ai). No git or network call.
 
   - commits matching dedup.excludePatterns are left out
   - commits are grouped into changes by ticket, else by the same or a similar message (changes.Changes, dedup.similarity)
   - a change lives at its first version, the other versions it shipped in go to "also"; backports are marked per version
+  - each change lists the release tags whose history holds at least one of its commits ("tg", version order)
   - optional issue-tracker release notes (paths.trackerNotes, a local file) add titles, types and tracker-only tickets
 """
 import os, re, sys
 from collections import Counter, defaultdict, OrderedDict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, load, log, detail, load_raw, update_doc, vkey
+from common import config, path, load, log, detail, load_raw, update_doc, vkey, setting, DEFAULT_SIMILARITY
 from changes import Changes, Tickets, excluder
 
 CFG = config()
@@ -20,12 +22,14 @@ VC, DD = CFG["versions"], CFG["dedup"]
 ranges, COMMITS = RAW["ranges"], RAW["commits"]
 log(f"raw data: {len(ranges)} ranges, {len(COMMITS)} commits")
 
-excluded_by = excluder(DD)
 try:
     TICKET = Tickets(DD.get("ticketPatterns"))
 except ValueError as e:
     sys.exit(str(e))
+excluded_by = excluder(DD, TICKET)
 CC = re.compile(r"^(\w+)(\([^)]*\))?(!)?:\s*(.*)$")
+BRANCH = re.compile(r"^(\w+)/")  # a branch-style subject: "Feature/gw-device", "bugfix/login"
+SQUASH = re.compile(r"^Merge (?:remote-tracking )?branch(?:es)? '")  # a squash commit (one parent) named like a merge
 TYPEMAP = DD["commitTypes"]
 
 
@@ -35,6 +39,9 @@ def classify(subj):
         typ = TYPEMAP.get(m.group(1).lower(), "other")
         if m.group(3) or "BREAKING" in subj: typ = "breaking"
         return typ, m.group(4)
+    m = BRANCH.match(subj)
+    if m and m.group(1).lower() in TYPEMAP:
+        return TYPEMAP[m.group(1).lower()], subj
     s = subj.lower()
     if re.match(r"(fix|fixed|fixes|correct|resolve)", s): return "fix", subj
     if re.match(r"(add|added|implement|support|new|create)", s): return "feature", subj
@@ -56,7 +63,8 @@ def add_author(e, name, email):
 
 
 # ---- commits -> changes ---------------------------------------------------------------------------------------------
-changes = Changes(TICKET, DD["subjectMinWords"], DD["subjectMaxDays"], DD.get("similarity", 1.0))
+changes = Changes(TICKET, DD["subjectMinWords"], DD["subjectMaxDays"],
+                  setting(DD.get("similarity"), "similarity", float, 0, 1, DEFAULT_SIMILARITY, "dedup"))
 # released ranges first, oldest first; an environment branch comes last: what its line shares with a support line or
 # develop is listed there, only the rest in its own column
 order = sorted(range(len(ranges)), key=lambda i: (ranges[i]["unreleased"], ranges[i].get("env", False), ranges[i]["date"], vkey(ranges[i]["version"].split(" ")[0].replace("x", "999"))))
@@ -70,8 +78,11 @@ for i in order:
         if pat:
             excluded.setdefault(pat, {})[h] = c["s"]
             n_excl += 1; continue
-        typ, title = classify(c["s"])
+        # a squash commit's subject only names the branches: its title and type come from the first line of its body
+        first = (c.get("b") or "").strip().split("\n")[0].strip() if SQUASH.match(c["s"]) else ""
+        typ, title = classify(first or c["s"])
         e, new = changes.add(r["version"], h, c["d"], c["at"], c["s"], typ, title)
+        detail(f"    grouping {e['why'][-1]}")  # why this commit joined a change or started one (also on the page: "Copy reasoning")
         add_author(e, c["an"], c["ae"])
         if new: n_new += 1
         else: n_dup += 1
@@ -85,8 +96,13 @@ for pat, hits in excluded.items():
 line_of = {r["version"]: r["line"] for r in ranges}
 history = {l: set(v) for l, v in RAW["reach"].items()}
 for e in changes.entries:
-    e["backports"] = changes.backports(e, line_of, history)
-log(f"backports: {sum(1 for e in changes.entries if e['backports'])} changes")
+    e["backports"] = changes.backports(e, line_of, history, e["why"])
+    if len({line_of[v] for v in (e["version"], *e["also"])}) > 1:  # only changes on several lines have a backport verdict to explain
+        detail(f"  backport check of {e['commits'][0][:9]} {e['title']!r} (versions {', '.join([e['version'], *e['also']])}):")
+        for w in e["why"]:
+            if not re.match(r"^[0-9a-f]{9} in ", w): detail(f"    {w}")
+n_multi = sum(1 for e in changes.entries if len({line_of[v] for v in (e["version"], *e["also"])}) > 1)
+log(f"backports: {sum(1 for e in changes.entries if e['backports'])} changes ({n_multi} changes ship in several lines and were checked; --verbose lists every verdict and reason)")
 
 # ---- changes -> page data ---------------------------------------------------------------------------------------------
 TRK = CFG.get("tracker") or {}
@@ -135,12 +151,34 @@ if bad:
         log(f"  {raw!r:<34} <{PEOPLE[k]['email']}>  {cnt} commits")
 invalid_authors = [dict(name=raw, commits=cnt) for k, raw, cnt in sorted(bad, key=lambda x: -x[2])]
 
+# release tags holding each change: the union over its commits of fetch's inTags masks (git ancestry, no diff)
+TAG_LIST, IN_TAGS = RAW.get("tags"), RAW.get("inTags")
+if IN_TAGS is None:
+    log(f"WARNING: {CFG['paths'].get('raw') or 'out/raw-data.json'} has no inTags (written by an older fetch): "
+        "the changes get no release tag list; run fetch again")
+
+
+def tags_of(shas):
+    m = 0
+    for h in shas:
+        m |= int(IN_TAGS.get(h, "0"), 16)
+    return [t for i, t in enumerate(TAG_LIST) if m >> i & 1]
+
+
 used, mism, entries = set(), [], []
 for e in changes.entries:
     au = list(OrderedDict.fromkeys(DISP[k] for k in e["authors"]))
-    x = dict(v=e["version"], t=e["type"], k=e["tickets"], ti=e["title"], c=[h[:10] for h in e["commits"]], d=e["date"], a=e["also"], au=au)
+    dv = {}  # version -> the day the change was added there: the earliest commit date among its commits shipped in that version
+    for h in e["commits"]:
+        for v in changes.where[h]:
+            dv[v] = min(COMMITS[h]["d"], dv.get(v, "9999"))
+    x = dict(v=e["version"], t=e["type"], k=e["tickets"], ti=e["title"], c=[h[:10] for h in e["commits"]], d=dv.get(e["version"], e["date"]), a=e["also"], au=au)
+    if len(dv) > 1: x["dv"] = dv
     x["s"] = e["subjects"]  # every distinct commit subject: the page search matches them
+    if IN_TAGS is not None: x["tg"] = tags_of(e["commits"])  # release tags that contain the change; [] = not released yet
     if e.get("backports"): x["bp"] = e["backports"]  # {version: [versions of newer lines it was ported from]}
+    if DD.get("explain", True):  # the page's "Copy reasoning" button; dedup.explain false leaves it out (smaller page)
+        x["why"] = [f"versions: {', '.join(f'{v} (line {line_of[v]})' for v in [e['version'], *e['also']])}", *e["why"]]
     for tk in e["tickets"]:
         if tk in ck:
             cu = ck[tk]; used.add(tk)
@@ -167,8 +205,11 @@ for r in ranges:
     for e in es:
         for tk in e["k"]:
             t = ck.get(tk) or {}
-            cu.setdefault(tk, dict(id=tk, ti=t.get("title", e["ti"]), u=t.get("url") or URL(tk), t=TT.get(t.get("type"), t.get("type") or e["t"]),
-                                   src="git+cu" if t else "git", vs=[e["v"], *e["a"]], d=e["d"]))
+            row = cu.setdefault(tk, dict(id=tk, ti=t.get("title", e["ti"]), u=t.get("url") or URL(tk), t=TT.get(t.get("type"), t.get("type") or e["t"]),
+                                         src="git+cu" if t else "git", vs=[e["v"], *e["a"]], d=e["d"]))
+            for v, d in e.get("dv", {}).items():
+                dvs = row.setdefault("dv", {})
+                dvs[v] = min(d, dvs.get(v, d))
     for t in c["tickets"]:
         if t["id"] not in used and min((home(v) for v in t["versions"]), key=vk) == r["version"]:
             cu.setdefault(t["id"], dict(id=t["id"], ti=t["title"], u=t["url"], t=TT.get(t["type"], t["type"]), src="cu", d=r["date"],
@@ -187,10 +228,12 @@ for e in entries:
 dups = {k: v for k, v in own.items() if v > 1}
 
 data = dict(meta=dict(title=CFG.get("title") or "Changelog", gitlabUrl=CFG["gitlabUrl"], tracker=TRK.get("name") or "",
-                      firstFrom=VC.get("firstFrom") or "", topics=CFG.get("topics") or {}, closedLines=VC["closedLines"],
+                      topics=CFG.get("topics") or {}, closedLines=VC["closedLines"], ticketPatterns=DD.get("ticketPatterns") or [],
                       excludePatterns=DD.get("excludePatterns") or []),
             releases=rel, entries=entries,
             review=dict(trackerOnly=only_cu, versionMismatch=mism, duplicateTickets=dups, invalidAuthors=invalid_authors), sources=c["sources"])
-update_doc(CFG, **data)
+update_doc(CFG, drop=("ai",), **data)
 log(f"updated {', '.join(data)} in {os.path.relpath(path(CFG, 'changes'))}; {sum(1 for e in entries if e['au'])}/{len(entries)} changes have authors")
+if IN_TAGS is not None:
+    log(f"release tags: {sum(1 for e in entries if e['tg'])}/{len(entries)} changes are in at least one tag")
 print("entries", len(entries), "tickets", sum(len(r["tickets"]) for r in rel), "trackerOnly", len(only_cu), "mismatch", len(mism), "dupTickets", len(dups))

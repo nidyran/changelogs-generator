@@ -34,6 +34,6 @@ ClickUp example (`config.local.json`):
 | TRK-11 | No `tracker.api` in the config | `fetch` | `tracker: no tracker.api in the config, no ticket titles`; enrich runs on commit messages only |
 | TRK-12 | Cache written by an older version: `{name, desc, at}` and `{notFound: true}` entries | `fetch`, `enrich` | `{name, desc, at}` reads as its `name`, `{notFound}` as `null`; no request for them; the next save of the cache rewrites every entry as `"title"` / `null`; `desc` is not used |
 | TRK-13 | Ticket whose commits have no message (empty subject and body) but a tracker title | `enrich` | Skipped (`no commit messages, skipped` with `--verbose`, counted in `N skipped`); no LLM call |
-| TRK-14 | AI text written before the title was cached | Remove its entry from the `ai` section of `out/changes.json`, then `enrich` (or `all`) | Description, title and tags are written again with `Ticket title: <title>` in the prompt; `inputs.ticketTitle` is `true` |
+| TRK-14 | AI text written before the title was cached | `enrich` (or `all`) again | Description, title and tags are written again with `Ticket title: <title>` in the prompt; `inputs.ticketTitle` is `true` |
 | TRK-15 | `paths.trackerCache` not set | `fetch` | The cache is `out/tracker-data-cache.json` |
 | TRK-16 | Ticket the tracker refuses (HTTP 401 for a read prefix, e.g. no access to the Space) | `fetch`, then `enrich` | Fetch goes on without the title (TRK-06); the ticket is enriched from its commit messages (`inputs.ticketTitle` `false`) and rendered with its AI text; not counted as failed |

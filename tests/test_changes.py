@@ -116,6 +116,15 @@ class ExcludeTest(unittest.TestCase):
     def test_no_patterns_exclude_nothing(self):
         self.assertIsNone(excluder({})("chore: release 1.0.0"))
 
+    def test_a_subject_naming_a_ticket_is_never_excluded(self):
+        """EXC-14: the guard is in the code (dedup.ticketPatterns), not in each pattern: a squash commit named like a merge,
+        or a docs commit, that names a ticket in any spelling is kept; the same subjects without a ticket are excluded."""
+        ex = excluder({"excludePatterns": ["^Merge branch '", "^docs:"]}, Tickets([r"(?i)\b((?:ABC|XY)[-_ ]\d+)\b"]))
+        for s in ("Merge branch 'feature/ABC-1653' into 'support/4.1.x'", "docs: guide abc 12", "docs(XY_3): api"):
+            self.assertIsNone(ex(s), s)
+        for s in ("Merge branch 'develop' into 'main'", "docs: guide", "docs: SHA-256 notes"):
+            self.assertIsNotNone(ex(s), s)
+
 
 class TicketsTest(unittest.TestCase):
     def test_only_the_projects_own_prefixes_are_tickets(self):
@@ -127,6 +136,12 @@ class TicketsTest(unittest.TestCase):
         t = Tickets([r"(?<=\bCU-)[a-z0-9]+\b", r"\b(BKR-\d+)\b"])
         self.assertEqual(t.findall("CU-869fmwng2 fix BKR-7"), ["869fmwng2", "BKR-7"])
         self.assertEqual(t.sub("", "CU-869fmwng2 fix BKR-7").split(), ["CU-", "fix"])
+
+    def test_one_spelling_per_ticket(self):
+        """GRP-11: letters, a separator and digits in any case become LETTERS-digits; any other ID is kept as written."""
+        t = Tickets([r"(?i)\b((?:PTFM|SHWRT)[-_ ]\d+)\b", r"(?<=\bCU-)[a-z0-9]+\b"])
+        self.assertEqual(t.findall("Feature/ptfm 2416, feat(PTFM_428): ptfm-12 for SHWRT-3, CU-ab12 and CU-869fmwng2"),
+                         ["PTFM-2416", "PTFM-428", "PTFM-12", "SHWRT-3", "ab12", "869fmwng2"])
 
     def test_patterns_are_required_and_checked(self):
         for bad in (None, [], [""], "PTFM-1", [r"(a)(b)"]):
@@ -247,6 +262,42 @@ class SimilarityTest(unittest.TestCase):
         self.assertIs(near, self.add("c", "keep the user session alive when idle", 2))  # ratios 0.865 and 0.96
 
 
+class PortWordingTest(unittest.TestCase):
+    """PW-01..04: a port worded "backport X to 4.1.x" joins the ticketless change of X months later, in either order."""
+    ORIG = "feat: add correlation reference and max executions limit to OTP challenge"
+    PORT = "feat(PTX-4161): backport OTP correlation reference and max executions limit to 4.1.x"
+    FIX = "fix(PTX-4161): drop {channel} from correlation template and record resends atomically like develop"
+
+    def run_it(self, order):
+        c = Changes(TICKET, 3, 120, 0.7)
+        subjects = {"orig": (self.ORIG, 0), "fix": (self.FIX, 208), "port": (self.PORT, 208)}
+        es = {k: c.add(v, k, "2026-01-01", subjects[k][1] * DAY, subjects[k][0], "feat", subjects[k][0])[0] for k, v in order}
+        return c, es
+
+    def test_ported_after_the_original(self):
+        c, es = self.run_it([("orig", "4.3.8"), ("fix", "4.1.x"), ("port", "4.1.x")])
+        self.assertIs(es["orig"], es["port"])
+        self.assertEqual(len(c.entries), 1)  # the ticket joined the fix to the port; the two changes became one
+        self.assertEqual(sorted(c.entries[0]["commits"]), ["fix", "orig", "port"])
+
+    def test_ported_before_the_original(self):
+        c, es = self.run_it([("fix", "4.1.x"), ("port", "4.1.x"), ("orig", "4.3.8")])
+        self.assertEqual(len(c.entries), 1)
+
+    def test_a_plain_message_past_the_window_still_stays_apart(self):
+        c = Changes(TICKET, 3, 120, 0.7)
+        a = c.add("4.3.8", "a", "2026-01-01", 0, "feat: add correlation reference and max executions limit", "feat", "t")[0]
+        b = c.add("4.1.x", "b", "2026-01-01", 208 * DAY, "feat: add correlation reference and max executions limit again", "feat", "t")[0]
+        self.assertIsNot(a, b)
+
+    def test_every_message_of_a_change_counts(self):
+        c = Changes(TICKET, 3, 120, 0.9)
+        a = c.add("1", "a", "2026-01-01", 0, "fix: PTX-7 something completely different here", "fix", "t")[0]
+        c.add("1", "b", "2026-01-01", DAY, "fix: PTX-7 keep the user session alive when idle", "fix", "t")
+        z = c.add("1", "z", "2026-01-01", 2 * DAY, "keep the user session alive when idle", "fix", "t")[0]
+        self.assertIs(a, z)
+
+
 class BackportsTest(unittest.TestCase):
     """SBP-01..04: a change on two lines is a backport by ticket, else (a commit without ticket) by a similar message."""
     LINES = {"1.0.1": "1.0", "1.1.0": "1.1"}
@@ -273,10 +324,70 @@ class BackportsTest(unittest.TestCase):
         c, e, h = self.build(0.9, ("a", "fix the login page redirect", "1.1.0"), ("b", "PTX-1 fix the login page redirect", "1.0.1"))
         self.assertEqual((e["tickets"], c.backports(e, self.LINES, h)), (["PTX-1"], {"1.0.1": ["1.1.0"]}))
 
+    def test_why_lines_explain_the_verdict(self):
+        """RSN-01..03: the change keeps why each commit joined it and why it is, or is not, a backport."""
+        c, e, h = self.build(0.9, ("a", "fix the login page redirect", "1.1.0"), ("b", "PTX-1 fix the login page redirect", "1.0.1"))
+        why = []
+        c.backports(e, self.LINES, h, why)
+        self.assertTrue(any("joined - same message as a" in w for w in e["why"]), e["why"])
+        self.assertTrue(any("one has a ticket" in w and "BACKPORT in 1.0.1 from 1.1.0" in w for w in why), why)
+        h["1.1"].add("b")
+        why = []
+        c.backports(e, self.LINES, h, why)
+        self.assertTrue(any("is in the history of line 1.1" in w for w in why), why)
+
+    def test_why_names_the_closest_message_that_did_not_match(self):
+        c = Changes(TICKET, 3, 120, 0.9)
+        c.add("1.1.0", "a", "2026-01-01", 0, "add correlation reference and max executions limit to OTP challenge", "feat", "t")
+        e, new = c.add("1.0.1", "b", "2026-01-02", DAY, "Add OTP: correlation reference and max executions limit backported to 4.1.x", "feat", "t")
+        self.assertTrue(new)
+        self.assertRegex(e["why"][0], r"new change - no ticket; closest message a: .* ratio 0\.\d\d < dedup\.similarity 0\.9")
+
+    def test_message_with_three_new_words_still_finds_its_similar_change(self):
+        """RSN-04: words no change has are not candidates; the 3 rarest words of the message are chosen among shared ones."""
+        c = Changes(TICKET, 3, 120, 0.7)
+        c.add("1.1.0", "a", "2026-01-01", 0, "add correlation reference and max executions limit to OTP challenge", "feat", "t")
+        e, new = c.add("1.0.1", "b", "2026-01-02", DAY, "Add OTP: correlation reference and max executions limit backported to 4.1.x", "feat", "t")
+        self.assertFalse(new)
+        self.assertIn("similar message to a (ratio", e["why"][-1])
+
+    def test_ticketed_change_and_similar_ticketless_change_merge(self):
+        """RSN-08: a commit joining a change by ticket also matches a ticketless change by message: the two changes are one."""
+        c = Changes(TICKET, 3, 120, 0.7)
+        c.add("1.2.0", "a", "2026-01-01", 0, "add correlation reference and max executions limit to OTP challenge", "feat", "t")
+        c.add("1.2.0", "x", "2026-01-01", 0, "unrelated cleanup of the report page", "feat", "t")
+        c.add("1.1.0", "b", "2026-01-02", DAY, "PTX-1 drop channel from the correlation template and record resends", "fix", "t")
+        e, new = c.add("1.1.0", "d", "2026-01-02", DAY, "PTX-1 backport OTP correlation reference and max executions limit to 1.1.x", "feat", "t")
+        self.assertFalse(new)
+        self.assertEqual(len(c.entries), 2)  # a + b + d merged, x
+        self.assertEqual((e["tickets"], e["commits"], e["version"], e["also"]), (["PTX-1"], ["a", "b", "d"], "1.2.0", ["1.1.0"]))
+        self.assertIs(c.by_sha["b"], e)
+        self.assertIs(c.by_ticket["PTX-1"], e)
+        self.assertTrue(any("merged into the change of a" in w for w in e["why"]), e["why"])
+        e2, new2 = c.add("1.1.0", "f", "2026-01-03", 2 * DAY, "PTX-1 more work", "fix", "t")  # the lookups follow the merge
+        self.assertIs(e2, e)
+
+    def test_why_two_tickets_are_not_compared_by_message(self):
+        c, e, h = self.build(0.9, ("a", "PTX-1 fix the login page redirect", "1.1.0"), ("b", "PTX-2 fix the login page redirect", "1.0.1"))
+        self.assertEqual(len(c.entries), 2)
+        self.assertIn("both changes have tickets", c.entries[1]["why"][0])
+
     def test_inherited_commit_is_not_a_backport(self):
         c, e, h = self.build(0.9, ("a", "PTX-1 fix the login page", "1.1.0"), ("b", "PTX-1 rework the token store", "1.0.1"))
         h["1.1"].add("b")  # the newer line reaches the older line's commit: merged forward, not ported
         self.assertEqual(c.backports(e, self.LINES, h), {})
+
+
+class TagMasksTest(unittest.TestCase):
+    """TAG-01: common.tag_masks hands each tag down its history, through merges, from rev-list --topo-order --parents."""
+
+    def test_tags_reach_their_history_only(self):
+        from common import tag_masks
+        # a <- b <- c (tag 1.0.0) <- d (tag 1.0.1);  a <- e (side branch) merged by m into d's child f (tag 1.1.0); g: after every tag
+        graph = "\n".join(["g f", "f d m", "m b e", "e a", "d c", "c b", "b a", "a"])
+        masks = tag_masks(graph, ["c", "d", "f"])
+        self.assertEqual({k: masks.get(k, 0) for k in "abcdefgm"},
+                         dict(a=0b111, b=0b111, c=0b111, d=0b110, e=0b100, f=0b100, m=0b100, g=0))
 
 
 class PipelineTest(unittest.TestCase):
@@ -346,7 +457,7 @@ class PipelineTest(unittest.TestCase):
         cfg.update(repo=repo, title="T")
         cfg["dedup"]["ticketPatterns"] = [PATTERN]
         cfg["paths"]["template"] = os.path.join(ROOT, "template", "changelog.html")
-        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", firstFrom="0.9", closedLines={},
+        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", closedLines={},
                                supportBranches=[dict(line="1.0", branch="support/1.0.x")],
                                develop={"version": DEV, "line": "1.1.x", "from": "1.0.1", "ref": "develop"},
                                environments=[{"version": QA, "line": "qa", "from": "1.0.1", "ref": "release/qa"}])
@@ -357,16 +468,17 @@ class PipelineTest(unittest.TestCase):
         run_env = dict(env, CHANGELOG_CONFIG=cfg_file, CHANGELOG_VERBOSE="1", GIT_TRACE=trace, PYTHONIOENCODING="utf-8")
         cls.logs = ""
         for step in ("fetch", "process", "render"):
-            if step == "render":  # AI results in the changes file's "ai" section, one of them for a ticketless chore in a release that also has tickets
-                data_file = os.path.join(cls.dir, "out", "changes.json")
-                with open(data_file, encoding="utf-8") as f:
+            if step == "render":  # AI results in paths.ai (what enrich writes), one of them for a ticketless chore in a release that also has tickets
+                with open(os.path.join(cls.dir, "out", "changes.json"), encoding="utf-8") as f:
                     d = json.load(f)
                 tidy = next(e for e in d["entries"] if e["ti"] == "tidy the build")
-                d["ai"] = {"PTX-2": dict(title="Fix Login: reworded by the model", desc="Text from the model.",
-                                         tags=list(CONFIG["llm"]["changeTags"])[:1]),
-                           "commit:" + tidy["c"][0]: dict(title="Build Pipeline: ticketless title by the model", desc="Ticketless text from the model.")}
-                with open(data_file, "w", encoding="utf-8") as f:
-                    json.dump(d, f)
+                with open(os.path.join(cls.dir, "out", "ai-data.jsonl"), "w", encoding="utf-8") as f:
+                    for rec in (dict(id="PTX-2", desc="Text from the model.", tags=list(CONFIG["llm"]["changeTags"])[:1]),
+                                dict(id="PTX-2", title="Fix Login: reworded by the model"),  # a later line adds to the same change
+                                dict(id="commit:" + tidy["c"][0], title="Build Pipeline: ticketless title by the model",
+                                     desc="Ticketless text from the model.")):
+                        f.write(json.dumps(rec) + "\n")
+                    f.write('{"id": "PTX-9", "desc": "cut sho')  # a run stopped while writing: the line is skipped
             r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], env=run_env,
                                capture_output=True, text=True, encoding="utf-8")
             if r.returncode:
@@ -410,6 +522,29 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual((len(ptx1["c"]), ptx1.get("bp")), (2, None))
         for text in ("shared by a merge", "merged forward later", "develop only"):
             self.assertNotIn("bp", self.entry(text), text)
+
+    def test_release_tags_of_changes(self):
+        """TAG-02: each change lists the release tags holding one of its commits; [] while it is only on branches."""
+        ptx1 = next(e for e in self.doc["entries"] if e["k"] == ["PTX-1"])
+        self.assertEqual(ptx1["tg"], ["1.0.1"])                      # its first commit is in 1.0.1's history
+        self.assertEqual(self.entry("redirect failed logins")["tg"], ["1.0.1"])   # through the cherry-pick on support
+        for text in ("develop only", "merged forward later", "shared by a merge", "only on qa"):
+            self.assertEqual(self.entry(text)["tg"], [], text)
+        self.assertTrue(all("tg" in e for e in self.doc["entries"]))
+        self.assertIn("release tags: ", self.logs)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_page_restores_release_tags(self):
+        """TAG-04: the page data holds each distinct tag list once (meta.tagSets); the page script gives every change its list back."""
+        self.assertNotIn('"tg":', self.html)
+        self.assertIn('"tagSets":', self.html)
+        tips = self.run_page(r"""const tips=[];
+for(const m of get("cols").innerHTML.matchAll(/data-ix="(\d+)"/g)){
+ over({target:{closest:()=>({dataset:{ix:m[1]},getBoundingClientRect:()=>({left:0,right:0,top:0})})}});tips.push(tip.innerHTML)}
+console.log(JSON.stringify(tips));""")
+        released = [t for t in tips if 'In 1 release tag: <button class="go" data-go="1.0.1"' in t]
+        self.assertTrue(any("redirect failed logins" in t.lower() for t in released), tips)
+        self.assertTrue(any("develop only" in t.lower() and "In no release tag yet" in t for t in tips), tips)
 
     def test_environment_branch_has_its_own_column(self):
         qa = [r for r in self.doc["releases"] if r["line"] == "qa"]
@@ -607,9 +742,21 @@ console.log(JSON.stringify(Object.fromEntries(D.releases.map(r=>[r.v,
             if not e["k"] and e["ti"] != "tidy the build":
                 self.assertIn(e["ti"], shown)
 
+    def test_page_data_from_the_ai_file(self):
+        """REN-01..03: render reads paths.ai (a later line adds to the same change, a cut line is skipped); a change typed
+        "other" takes the type of its AI title's keyword; the page knows when it was built and the ticket patterns."""
+        data = json.loads(re.search(r"const D=(.*);\n", self.html).group(1))
+        self.assertEqual((data["ai"]["PTX-2"]["desc"], data["ai"]["PTX-2"]["title"]), ("Text from the model.", "Fix Login: reworded by the model"))
+        self.assertNotIn("PTX-9", data["ai"])
+        tidy = next(e for e in data["entries"] if e.get("ti0") == "tidy the build" or e["ti"] == "tidy the build")
+        self.assertEqual(tidy["t"], "chore")  # "tidy the build" is "other"; its AI title starts with "Build"
+        self.assertRegex(data["meta"]["generated"], r"^\d{4}-\d\d-\d\d \d\d:\d\d UTC$")
+        self.assertEqual(data["meta"]["ticketPatterns"], [PATTERN])
+        self.assertNotIn("firstFrom", data["meta"])
 
-class FirstFromTest(unittest.TestCase):
-    """FF-01..03: versions.firstFrom is optional; without it the first release starts at the root commit."""
+
+class FirstReleaseRangeTest(unittest.TestCase):
+    """FF-01..02: there is no versions.firstFrom: the first release always starts at the root commit (the whole history)."""
 
     @classmethod
     def setUpClass(cls):
@@ -649,19 +796,68 @@ class FirstFromTest(unittest.TestCase):
     def subjects(self, raw, version):
         return [raw["commits"][h]["s"] for h in raw["rangeCommits"][version]]
 
-    def test_without_first_from_the_first_release_has_the_whole_history(self):
-        for versions in ({}, {"firstFrom": ""}):
-            raw, doc = self.run_steps(**versions)
-            self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature", "feat: initial project setup"])
-            first = next(r for r in raw["ranges"] if r["version"] == "1.0.0")
-            self.assertEqual((first["frm"], first["fk"]), ("", None))
-            self.assertEqual(doc["meta"]["firstFrom"], "")
-            self.assertEqual(self.subjects(raw, DEV), ["feat: next feature"])
+    def test_the_first_release_has_the_whole_history(self):
+        raw, doc = self.run_steps()
+        self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature", "feat: initial project setup"])
+        first = next(r for r in raw["ranges"] if r["version"] == "1.0.0")
+        self.assertEqual((first["frm"], first["fk"]), ("", None))
+        self.assertNotIn("firstFrom", doc["meta"])
+        self.assertEqual(self.subjects(raw, DEV), ["feat: next feature"])
 
-    def test_first_from_still_bounds_the_first_release(self):
+    def test_first_from_is_ignored(self):
+        """An old config that still sets versions.firstFrom: the first release still starts at the first commit."""
         raw, doc = self.run_steps(firstFrom="1.0.0-ALPHA1")
-        self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature"])
-        self.assertEqual(doc["meta"]["firstFrom"], "1.0.0-ALPHA1")
+        self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature", "feat: initial project setup"])
+        self.assertNotIn("firstFrom", doc["meta"])
+
+class SquashAndBranchSubjectsTest(unittest.TestCase):
+    """SQ-01..03: a squash commit named like a merge that names a ticket is kept, titled and typed from the first line
+    of its body; "Feature/..." and "Bugfix/..." subjects take the type of their prefix; a real merge subject is excluded."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        repo = os.path.join(cls.dir, "repo")
+        os.mkdir(repo)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Ann Lee",
+                   GIT_AUTHOR_EMAIL="a@x.io", GIT_COMMITTER_NAME="Ann Lee", GIT_COMMITTER_EMAIL="a@x.io")
+        git = lambda *a: subprocess.run(["git", "-C", repo, *a], env=env, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "-b", "develop")
+        for n, (msg, tag) in enumerate((("feat: first release feature", "1.0.0"),
+                                        ("Merge branch 'feature/PTX-7' into 'develop'\n\nFeature/ptx 7 add the login page\n\nSee merge request !12", None),
+                                        ("Feature/gw-device", None), ("Bugfix/login redirect", None),
+                                        ("Merge branch 'develop' into 'main'", None))):
+            with open(os.path.join(repo, f"f{n}"), "w") as f:
+                f.write(msg)
+            git("add", "-A"); git("commit", "-q", "-m", msg)
+            if tag: git("tag", tag)
+        d = os.path.join(cls.dir, "run")
+        os.mkdir(d)
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg.update(repo=repo)
+        cfg["dedup"]["ticketPatterns"] = [r"(?i)\b((?:PTX|SHW)[-_ ]\d+)\b"]
+        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", closedLines={}, supportBranches=[],
+                               develop={"version": DEV, "line": "1.1.x", "from": "1.0.0", "ref": "develop"})
+        with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        for step in ("fetch", "process"):
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], capture_output=True, text=True, encoding="utf-8",
+                               env=dict(env, CHANGELOG_CONFIG=os.path.join(d, "config.json"), PYTHONIOENCODING="utf-8"))
+            if r.returncode:
+                raise AssertionError(f"{step}: {r.stdout}{r.stderr}")
+        cls.entries = {e["ti"]: e for e in json.load(open(os.path.join(d, "out", "changes.json"), encoding="utf-8"))["entries"] if e["v"] == DEV}
+
+    def test_squash_commit_kept_with_its_ticket_and_body_title(self):
+        e = self.entries["Feature/ptx 7 add the login page"]
+        self.assertEqual((e["k"], e["t"]), (["PTX-7"], "feature"))
+
+    def test_branch_style_subjects_typed_by_their_prefix(self):
+        self.assertEqual(self.entries["Feature/gw-device"]["t"], "feature")
+        self.assertEqual(self.entries["Bugfix/login redirect"]["t"], "fix")
+
+    def test_merge_subject_without_ticket_excluded(self):
+        self.assertEqual(sorted(self.entries), ["Bugfix/login redirect", "Feature/gw-device", "Feature/ptx 7 add the login page"])
 
 
 if __name__ == "__main__":

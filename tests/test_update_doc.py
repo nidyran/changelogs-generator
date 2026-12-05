@@ -66,18 +66,33 @@ class DefaultPathsTest(Base):
         self.assertEqual(common.load_raw(self.cfg), {"commits": {"a": {}}})
 
 
-class AiSectionTest(Base):
-    """The AI results live in the changes file's "ai" section; there is no separate AI cache file."""
+class AiFileTest(Base):
+    """AI-01..04: the AI results live in paths.ai (out/ai-data.jsonl), one JSON line per change; changes.json has none."""
+
+    def write_ai(self, text):
+        os.makedirs(os.path.join(self.d.name, "out"), exist_ok=True)
+        with open(os.path.join(self.d.name, "out", "ai-data.jsonl"), "w", encoding="utf-8") as f:
+            f.write(text)
 
     def test_no_cache_helpers(self):
         for name in ("cache_path", "load_cache", "save_cache"):
             self.assertFalse(hasattr(common, name), name)
 
-    def test_process_keeps_ai(self):
-        common.update_doc(self.cfg, releases=[{"v": "4.0.0"}], ai={"A-1": {"desc": "x", "title": "Fix A: y", "tags": ["api"]}})
-        common.update_doc(self.cfg, meta={}, releases=[{"v": "4.0.1"}], entries=[], review={}, sources={})  # what process writes
-        self.assertEqual(common.load_doc(self.cfg)["ai"], {"A-1": {"desc": "x", "title": "Fix A: y", "tags": ["api"]}})
-        self.assertFalse(os.path.exists(os.path.join(self.d.name, "out", "ai-data-cache.json")))
+    def test_default_path(self):
+        self.assertEqual(os.path.normpath(common.path(self.cfg, "ai")), os.path.join(self.d.name, "out", "ai-data.jsonl"))
+
+    def test_missing_file_is_empty(self):
+        self.assertEqual(common.load_ai(self.cfg), {})
+
+    def test_later_lines_add_to_a_change_and_cut_lines_are_skipped(self):
+        self.write_ai('{"id": "A-1", "desc": "x", "tags": ["api"]}\n{"id": "commit:abc", "desc": "y"}\n'
+                      '{"id": "A-1", "title": "Fix A: z"}\nnot json\n{"desc": "no id"}\n{"id": "B-2", "desc": "cut')
+        self.assertEqual(common.load_ai(self.cfg), {"A-1": {"desc": "x", "tags": ["api"], "title": "Fix A: z"}, "commit:abc": {"desc": "y"}})
+
+    def test_process_drops_an_old_ai_section(self):
+        common.update_doc(self.cfg, releases=[{"v": "4.0.0"}], ai={"A-1": {"desc": "x"}})  # written by an older version
+        common.update_doc(self.cfg, drop=("ai",), meta={}, releases=[{"v": "4.0.1"}], entries=[], review={}, sources={})  # what process writes
+        self.assertNotIn("ai", common.load_doc(self.cfg))
 
 
 if __name__ == "__main__":

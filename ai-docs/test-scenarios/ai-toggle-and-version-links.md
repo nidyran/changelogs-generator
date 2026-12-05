@@ -2,7 +2,7 @@
 
 **AI labels** (button beside `Hotfix tags`) shows or hides everything written by AI: short titles, descriptions, component
 tags, and their search matches. It is on when the page opens and is not remembered. The text stays in the page data; to
-leave it out of the file, render without the data file's `ai` section. Changes are grouped by title, so they are grouped again on each switch.
+leave it out of the file, render without `out/ai-data.jsonl`. Changes are grouped by title, so they are grouped again on each switch.
 
 A click on a version number or tag goes to the top of that version: its topmost change on the page. Logic: `setAI`,
 `group`, `goTo` and `vlink` in `template/changelog.html`; unit tests: `test_ai_labels_toggle`,
@@ -10,7 +10,7 @@ A click on a version number or tag goes to the top of that version: its topmost 
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
-| AIT-01 | `ai` section with titles, descriptions and tags; `llm.replaceTitles` is `true` | `render`, open the page | `AI labels` is on; AI titles and tags show, descriptions are in the hover cards |
+| AIT-01 | `out/ai-data.jsonl` with titles, descriptions and tags; `llm.replaceTitles` is `true` | `render`, open the page | `AI labels` is on; AI titles and tags show, descriptions are in the hover cards |
 | AIT-02 | Same | Click `AI labels` | Original titles of tickets and ticketless changes; no tag, `AI` badge or AI description; searching a word used only in AI titles or tags finds nothing |
 | AIT-03 | AI labels off | Click it again | The page is the same as in AIT-01 |
 | AIT-04 | `llm.replaceTitles` is `false` | Switch off | Titles do not change; AI titles, descriptions and tags disappear |

@@ -1,5 +1,5 @@
 """Shared helpers: project root, config, JSON I/O and progress logging."""
-import json, re, time
+import json, re, tempfile, time
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,10 +35,11 @@ def capped(items, n=10):
 
 
 DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.2, 2048
+DEFAULT_SIMILARITY = 0.7  # dedup.similarity when the config has none: a flow that only passes its own settings needs no such key
 
 
-def setting(value, name, kind, lo, hi, default):
-    """llm.temperature / llm.maxTokens (or its command-line flag): the default when missing or null, else a number in [lo, hi]."""
+def setting(value, name, kind, lo, hi, default, section="llm"):
+    """llm.temperature / llm.maxTokens (or its command-line flag), dedup.similarity: the default when missing or null, else a number in [lo, hi]."""
     if value is None:
         return default
     try:
@@ -48,7 +49,7 @@ def setting(value, name, kind, lo, hi, default):
     except (TypeError, ValueError):
         v = None
     if v is None or not lo <= v <= hi:
-        raise SystemExit(f"llm.{name} must be a {'whole ' if kind is int else ''}number from {lo} to {hi}, got {value!r}")
+        raise SystemExit(f"{section}.{name} must be a {'whole ' if kind is int else ''}number from {lo} to {hi}, got {value!r}")
     return v
 
 
@@ -61,11 +62,12 @@ def config():
         return json.load(f)
 
 
-DEFAULT_PATHS = {"raw": "out/raw-data.json", "changes": "out/changes.json", "trackerCache": "out/tracker-data-cache.json"}
+DEFAULT_PATHS = {"raw": "out/raw-data.json", "changes": "out/changes.json", "ai": "out/ai-data.jsonl",
+                 "trackerCache": "out/tracker-data-cache.json"}
 
 
 def path(cfg, key):
-    """Paths in the config are relative to the config file's folder (or absolute); raw, changes and trackerCache have defaults."""
+    """Paths in the config are relative to the config file's folder (or absolute); raw, changes, ai and trackerCache have defaults."""
     return os.path.join(os.path.dirname(config_path()), cfg["paths"].get(key) or DEFAULT_PATHS[key])
 
 
@@ -78,9 +80,12 @@ def load(p, default=None):
 
 def save(p, data, indent=None):
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    # a temp file of its own: parallel runs (Kestra executions of several projects) share the tracker cache, and a fixed
+    # "<p>.tmp" let one run rename away the file another was still writing
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(p), prefix=os.path.basename(p) + ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=indent)
+    os.chmod(tmp, 0o644)  # mkstemp makes it owner-only; keep the mode open() gave before
     for attempt in range(10):  # Windows refuses the rename while another process (a reader, antivirus) has the file open
         try:
             os.replace(tmp, p); return
@@ -116,12 +121,12 @@ def newer_inputs(output, inputs):
     return [p for p in have if os.path.getmtime(p) > t]
 
 
-# Two data files:
+# Three data files:
 #   paths.raw (out/raw-data.json): what fetch read from git (ranges, commits, reachability); fetch rewrites it whole
-#   paths.changes (out/changes.json): process -> meta, releases, entries, review, sources; enrich -> ai
-# "ai" holds the AI results (description, short title, tags) keyed by ticket ID or "commit:<sha>"; process keeps it, and
-# enrich asks the LLM only about changes it does not cover.
-# A step updates only its keys of changes.json and keeps the rest of the file.
+#   paths.changes (out/changes.json): process -> meta, releases, entries, review, sources
+#   paths.ai (out/ai-data.jsonl): enrich -> one JSON line per change, {"id": ticket ID or "commit:<sha>", "desc", "title",
+#     "tags", ...}, appended as each change finishes; emptied when enrich starts, so it never survives a re-run
+#     (the llm-cache-proxy caches the LLM replies); render merges it with paths.changes
 def load_raw(cfg):
     return load(path(cfg, "raw"), {})
 
@@ -130,10 +135,31 @@ def load_doc(cfg):
     return load(path(cfg, "changes"), {})
 
 
-def update_doc(cfg, **sections):
-    """Replace the given top-level sections of the changes file, keep the others; returns the whole document."""
+def load_ai(cfg):
+    """paths.ai -> {id: record}; a later line of the same id adds to (and overrides) the earlier one; an unreadable line
+    (a run stopped while writing it) is skipped; {} when the file is missing."""
+    ai = {}
+    p = path(cfg, "ai")
+    if not os.path.exists(p):
+        return ai
+    with open(p, encoding="utf-8") as f:
+        for ln in f:
+            try:
+                rec = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(rec, dict) and rec.get("id"):
+                ai.setdefault(rec.pop("id"), {}).update(rec)
+    return ai
+
+
+def update_doc(cfg, drop=(), **sections):
+    """Replace the given top-level sections of the changes file, remove the dropped ones, keep the others; returns the
+    whole document."""
     doc = load_doc(cfg)
     doc.update(sections)
+    for k in drop:
+        doc.pop(k, None)
     save(path(cfg, "changes"), doc)
     return doc
 
@@ -155,6 +181,23 @@ def valid_text(s):
 def vkey(v):
     """Sort key of a version or release tag: "4.3.4.23102025" -> [4, 3, 4, 23102025]."""
     return [int(x) for x in re.findall(r"\d+", v)]
+
+
+def tag_masks(parents, tag_commits):
+    """Which release tags hold each commit in their history.
+    parents: output of `git rev-list --topo-order --parents <tag commits>` (one "sha parent..." line per commit);
+    tag_commits: the commit of each tag, in tag order. -> {sha: bit mask}, bit i set when tag i contains the commit.
+    --topo-order lists every commit before its parents, so one pass hands each commit's mask down to its parents."""
+    mask = {}
+    for i, sha in enumerate(tag_commits):
+        mask[sha] = mask.get(sha, 0) | 1 << i
+    for line in parents.splitlines():
+        sha, *ps = line.split()
+        m = mask.get(sha, 0)
+        if m:
+            for p in ps:
+                mask[p] = mask.get(p, 0) | m
+    return mask
 
 
 def spans(tags):

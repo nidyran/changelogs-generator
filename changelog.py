@@ -2,8 +2,8 @@
 
   python changelog.py [--config FILE] fetch          git tags/branches, ticket titles -> paths.raw, paths.trackerCache
   python changelog.py [--config FILE] process        paths.raw (no git, no LLM)        -> paths.changes
-  python changelog.py [--config FILE] enrich [args]  LLM descriptions, titles, tags    -> paths.changes ("ai")
-  python changelog.py [--config FILE] render         paths.changes                     -> paths.html
+  python changelog.py [--config FILE] enrich [args]  LLM descriptions, titles, tags    -> paths.ai (out/ai-data.jsonl)
+  python changelog.py [--config FILE] render         paths.changes, paths.ai           -> paths.html
   python changelog.py [--config FILE] all [args]     fetch, process, enrich, render; args go to enrich
   python changelog.py [--config FILE] all --no-enrich  fetch, process, render (no LLM)
   --verbose (before the step, or CHANGELOG_VERBOSE=1) lists every excluded commit, author alias and ticket instead of counts
@@ -37,7 +37,7 @@ def parameters():
     """What this run received: the command, then the settings every step reads (secrets are only reported as set / not set)."""
     os.environ.update(env)
     sys.path.insert(0, os.path.join(ROOT, "src"))
-    from common import config, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS
+    from common import config, DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS, DEFAULT_SIMILARITY
     c = config()
     vc, dd, tk, llm, p = c["versions"], c["dedup"], c.get("tracker") or {}, c.get("llm") or {}, c["paths"]
     dev, envs = vc.get("develop") or {}, vc.get("environments") or []
@@ -46,13 +46,13 @@ def parameters():
         ("command", f"{args[0]} {' '.join(rest)}".strip() + f"  -> steps: {' > '.join(steps)}" + ("  (no LLM)" if args[0] == "all" and "--no-enrich" in sys.argv else "")),
         ("verbose", "on" if env.get("CHANGELOG_VERBOSE") == "1" else "off (counts only; --verbose lists every commit, alias and ticket)"),
         ("title", c.get("title")), ("repo", c.get("repo")), ("gitlabUrl", c.get("gitlabUrl")),
-        ("versions", f"tags {vc.get('tagGlob')} / {vc.get('tagRegex')}, first from {vc.get('firstFrom') or 'the start of the history'}; support branches: "
+        ("versions", f"tags {vc.get('tagGlob')} / {vc.get('tagRegex')}, the first release from the first commit; support branches: "
                      + (", ".join(f"{b['line']}={b['branch']}" for b in vc.get("supportBranches") or []) or "none")),
         ("develop", f"{dev.get('version')} ({dev.get('line')}) from {dev.get('from')} to {dev.get('ref')}"),
         ("environments", ", ".join(f"{e['version']}={e['ref']} from {e['from']}" for e in envs) or "none"),
         ("closedLines", ", ".join(vc.get("closedLines") or c.get("closedLines") or {}) or "none"),
         ("dedup", f"ticketPatterns {dd.get('ticketPatterns') or dd.get('ticketRegex')}; {len(dd.get('excludePatterns') or [])} excludePatterns; "
-                  f"subjectMaxDays {dd.get('subjectMaxDays')}, subjectMinWords {dd.get('subjectMinWords')}, similarity {dd.get('similarity', 1.0)}"),
+                  f"subjectMaxDays {dd.get('subjectMaxDays')}, subjectMinWords {dd.get('subjectMinWords')}, similarity {dd.get('similarity', DEFAULT_SIMILARITY)}"),
         ("tracker", f"{tk.get('name')} {(tk.get('api') or {}).get('url')} (workers {(tk.get('api') or {}).get('workers', 4)})" if tk else "none"),
         ("llm", f"model {llm.get('model')} at {llm.get('baseUrl')}, temperature {llm.get('temperature', DEFAULT_TEMPERATURE)}, "
                 f"maxTokens {llm.get('maxTokens', DEFAULT_MAX_TOKENS)}, reasoningEffort {llm.get('reasoningEffort') or 'not sent'}, workers {llm.get('workers', 5)}, retries until success (tracker titles: {llm.get('retries', 3)}), "

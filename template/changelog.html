@@ -94,6 +94,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .it.bc .dot{flex:none}
 .idate{font-size:10px;font-family:ui-monospace,monospace;color:var(--mut);flex-basis:100%}
 .btp{font-size:10px;color:var(--mut);margin-left:auto;flex-basis:100%}
+.dd{color:var(--acc);cursor:help}
 .bpm{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:10px;font-weight:600;white-space:nowrap;cursor:help}
 .tg{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
 .tg[style]{background:hsl(var(--h) 70% var(--tgl));color:hsl(var(--h) 65% var(--tgf));border-color:hsl(var(--h) 45% var(--tgb))}
@@ -134,13 +135,15 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 <script>
 {
 const D=/*DATA*/null;
+// each change's release tags: render.py stores every distinct list once (meta.tagSets) and an index per change
+if(D&&D.meta&&D.meta.tagSets)for(const e of D.entries)if(e.tgi!==undefined){e.tg=D.meta.tagSets[e.tgi];delete e.tgi}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const on={hf:true,ai:true};
 const byV={};D.entries.forEach(e=>(byV[e.v]=byV[e.v]||[]).push(e));
 const vnum=v=>v.split(" ")[0].replace(/^v/,"").replace("x","999").split(".").map(Number);
 const cmp=(a,b)=>{const x=vnum(a.v),y=vnum(b.v);for(let i=0;i<4;i++){const d=(y[i]||0)-(x[i]||0);if(d)return d}return 0};
 const nT=D.releases.reduce((s,r)=>s+r.tickets.length,0);
-document.getElementById("sub").textContent=`${D.releases.filter(r=>!r.un).length} tagged releases · ${D.releases.filter(r=>r.un).length} unreleased lines · ${nT} tickets. A change shows at the earliest tag that shipped it; one shipped on several lines shows on each, joined by a dashed connector.`;
+document.getElementById("sub").textContent=`${D.releases.filter(r=>!r.un).length} tagged releases · ${D.releases.filter(r=>r.un).length} unreleased lines · ${nT} tickets. A change shows at the earliest tag that shipped it; one shipped on several lines shows on each, joined by a dashed connector.`+((D.meta||{}).generated?` Built ${D.meta.generated}${D.ai?`, AI text for ${Object.keys(D.ai).length} tickets and changes`:""}.`:"");
 // version range from the data: lowest tagged release -> newest version, tag or snapshot (e.g. 4.0.0 → 4.5.0)
 const range=rs=>{const vs=rs.map(r=>((r.un?r.snap:r.v)||"").match(/^v?\d+\.\d+\.\d+/)).filter(Boolean).map(m=>({v:m[0]})).sort((a,b)=>cmp(b,a));
  return vs.length?`${vs[0].v} → ${vs.at(-1).v}`:""};
@@ -233,7 +236,11 @@ D.releases.forEach(r=>{if(r.un&&CLOSED[r.line])r.snap="Never released (line clos
 // topics (config "topics": name -> regex, first match wins, case-insensitive); a change matching none is "Other"
 const TOPICS=Object.entries((D.meta&&D.meta.topics)||{}).map(([n,re])=>[n,new RegExp(re,"i")]);
 const topic=t=>(TOPICS.find(([,re])=>re.test(t))||["Other"])[0];
-const clean=s=>String(s).replace(/\s*\(?\b[A-Z][A-Z0-9]+-\d+\b\)?:?/g,"").replace(/^\s*[-:]\s*/,"").trim();
+// ticket IDs come out of the titles: only what dedup.ticketPatterns (meta.ticketPatterns) matches, so SHA-256 or UTF-8 stay;
+// a pattern starting with (?i) is case-insensitive; a pattern this browser cannot compile is skipped
+const TKRX=((D.meta||{}).ticketPatterns||[]).flatMap(p=>{const i=p.startsWith("(?i)");try{return [new RegExp(i?p.slice(4):p,i?"gi":"g")]}catch(e){return []}});
+const clean=s=>{s=String(s);for(const rx of TKRX)s=s.replace(rx,"\u0000");
+ return s.replace(/\s*\(?(?:[A-Za-z]+-)?\u0000\)?:?/g,"").replace(/^\s*[-:]\s*/,"").trim()};
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const relOf={};D.releases.forEach(r=>relOf[r.v]=r);
 const rk=r=>r.un?"9999-"+r.date:r.date;
@@ -254,7 +261,7 @@ for(const e of D.entries){if((e.k||[]).length)continue;const vs=[e.v,...e.a].fil
  if(new Set(vs.map(v=>relOf[v].line)).size>1)shared.set(cKey(e),{ti:clean(e.ti)||e.ti,t:e.t,ids:[],vs:new Set(vs),es:[e],c:e.c[0],d:e.d})}
 for(const s of shared.values()){s.vs=[...s.vs];s.anchor=s.vs.map(v=>rk(relOf[v])).sort().at(-1)}}
 group();
-// backports (extract.py): versions of newer lines that the change, as shipped in version v, was ported from
+// backports (process.py): versions of newer lines that the change, as shipped in version v, was ported from
 const BPT={};for(const e of D.entries)if(e.bp)for(const k of e.k||[])(BPT[k]=BPT[k]||[]).push(e.bp);
 const bpOf=(x,v)=>[...new Set([...x.ids.flatMap(t=>BPT[t.id]||[]),...(x.es||[]).map(e=>e.bp||{})].flatMap(b=>b[v]||[]))];
 const vName=v=>relOf[v]&&relOf[v].un?relOf[v].snap:v;
@@ -269,6 +276,8 @@ function changes(r){
  for(const e of byV[r.v]||[]){if((e.k||[]).length||shared.has(cKey(e)))continue;const ti=clean(e.ti)||e.ti,k=ti.toLowerCase(),x=same.get(k);
   if(x)x.es.push(e);else same.set(k,{ti,t:e.t,ids:[],es:[e],c:e.c[0],d:e.d})}
  out.push(...same.values());
+ // the day a change was added in this version (process.py: dv), not the day of its first commit in the version it was found in
+ out.forEach(x=>{const d=[...x.ids.map(i=>i.dv&&i.dv[r.v]),...(x.es||[]).map(e=>e.dv&&e.dv[r.v])].filter(Boolean).sort()[0];if(d)x.d=d});
  out.forEach(x=>x.bp=bpOf(x,r.v));
  out.forEach(x=>x.tp=topic(x.ti+" "+x.ids.map(i=>i.ti).join(" ")));
  return out}
@@ -310,9 +319,11 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
  for(const r of vis){const cs=CH[r.v]||(CH[r.v]=changes(r));const rq=q&&(r.v+" "+r.date).toLowerCase().includes(q);
   const list=mergeSeq(q&&!rq?cs.filter(x=>hit(x,q)):cs);if(q&&!rq&&!list.length)continue;cards.push({r,list})}
  const lineCards={};cards.forEach(c=>(lineCards[c.r.line]=lineCards[c.r.line]||[]).push(c));
- // an unreleased card of a line still active (not in meta.closedLines) heads its column at the newest date, whatever its last commit
- const TOP=D.releases.map(r=>r.date).sort().at(-1);
- for(const l in lineCards){const a=lineCards[l].sort((x,y)=>x.r.date<y.r.date?-1:x.r.date>y.r.date?1:(x.r.un?1:-1));a.forEach((c,i)=>{c.hi=c.r.un&&!CLOSED[c.r.line]?TOP:c.r.date;c.lo=i?a[i-1].hi:"0000"})}
+ // an unreleased card of a line still active (not in meta.closedLines) heads its column at the newest date, whatever its last commit;
+ // a line's oldest card starts where the line starts (its fork point, else the date of the tag it starts from), as the
+ // "line starts here" box says: none of its changes is shown below that point, e.g. 4.1.0 after 4.0.3 (2023-07-12)
+ const TOP=D.releases.map(r=>r.date).sort().at(-1),relDate={};D.releases.forEach(r=>relDate[r.v]=r.date);
+ for(const l in lineCards){const a=lineCards[l].sort((x,y)=>x.r.date<y.r.date?-1:x.r.date>y.r.date?1:(x.r.un?1:-1));a.forEach((c,i)=>{c.hi=c.r.un&&!CLOSED[c.r.line]?TOP:c.r.date;c.lo=i?a[i-1].hi:c.r.fk?.date||relDate[c.r.frm]||"0000"})}
  // a change older than its version's range (written before the previous release, merged after it) goes to the bottom of
  // the range, the day after lo, so that it is never above a newer change
  const place=(d,lo,hi)=>{if(d>hi)return hi;if(d>lo)return d;const n=new Date(ms(lo)+864e5).toISOString().slice(0,10);return n<hi?n:hi};
@@ -328,7 +339,8 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
   all.forEach(p=>{if(!keep.includes(p))drop.add(p)});sh[k0]=keep}
  for(let i=P.length-1;i>=0;i--)if(drop.has(P[i]))P.splice(i,1);
  for(const ps of Object.values(sh)){if(ps.length<2)continue;
-  const lo=ps.map(p=>p.c.lo).sort().at(-1),hi=ps.map(p=>p.c.hi).sort()[0];if(lo>=hi)continue;
+  const lo=ps.map(p=>p.c.lo).sort().at(-1),hi=ps.map(p=>p.c.hi).sort()[0];
+  if(lo>=hi)continue;
   const d=ps.map(p=>p.d0).sort()[0],k=place(d,lo,hi);
   const g={ps,k,d};ps.forEach(p=>{p.k=k;p.g=g})}
  // rows: position date desc, headers first, then real date desc (shared first on the same date); each item takes the next
@@ -360,11 +372,15 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
  const drawn=new Set();
  for(const p of P){if(p.head)continue;const x=p.x,d=real(p);
   if(p.g&&!drawn.has(p.g)){drawn.add(p.g);const cs=p.g.ps.map(q=>q.col);h+=`<div class="bl" style="grid-column:${Math.min(...cs)}/${Math.max(...cs)+1};grid-row:${p.row}"></div>`}
-  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} separate changes`:""}</span>${x.merged?`${whyTag(x)}<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
+  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} separate changes`:""}${dateGap(p)}</span>${x.merged?`${whyTag(x)}<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
  const el=document.getElementById("cols");
  el.style.gridTemplateColumns=`64px repeat(${cols.length},300px)`;
  el.innerHTML=cards.length?h+`<svg class="links"></svg>`:`<div class="empty">No release matches.</div>`;
  links()}
+// a card shared by several versions: how many days after the first one each other version got the change
+function dateGap(p){if(!p.g)return"";const first=p.g.d,o=p.g.ps.filter(q=>q.d0&&q.d0!==first);if(!o.length)return"";
+ const tip=p.g.ps.map(q=>`${vName(q.c.r.v)}: ${q.d0}`).join("\n");
+ return ` <span class="dd" title="${esc("Added on a different day in each version\n"+tip)}">${o.map(q=>`${esc(vName(q.c.r.v))} +${Math.round((ms(q.d0)-ms(first))/864e5)} d`).join(" · ")}</span>`}
 // dashed connectors between the same change in different versions
 function links(){const el=document.getElementById("cols"),svg=el.querySelector("svg.links");if(!svg)return;
  const g={};el.querySelectorAll(".it.sh").forEach(li=>(g[li.dataset.sh]=g[li.dataset.sh]||[]).push(li));
@@ -398,6 +414,15 @@ const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMa
 const COMMITS={};for(const e of D.entries)for(const k of e.k||[])(COMMITS[k]=COMMITS[k]||[]).push(...e.c);
 const AUT={},AUC={};for(const e of D.entries){const au=e.au||[];for(const k of e.k||[])(AUT[k]=AUT[k]||[]).push(...au);for(const c of e.c)AUC[c]=au}
 const authorsOf=m=>[...new Set(m.ids.length?m.ids.flatMap(t=>AUT[t.id]||[]):(m.es||[{c:[m.c]}]).flatMap(e=>AUC[e.c[0]]||[]))];
+// release tags whose history holds the change (process.py "tg"), as runs of consecutive tags of one line: 4.3.2 – 4.3.8
+const TAGV=D.releases.filter(r=>!r.un).map(r=>r.v),TAGI=Object.fromEntries(TAGV.map((v,i)=>[v,i]));
+function tagRuns(tg){const out=[];
+ for(const i of [...new Set(tg)].map(v=>TAGI[v]).filter(i=>i!==undefined).sort((a,b)=>a-b)){const r=out.at(-1);
+  if(r&&r[1]===i-1&&relOf[TAGV[i]].line===relOf[TAGV[r[0]]].line)r[1]=i;else out.push([i,i])}
+ return out.map(([a,b])=>a===b?vlink(TAGV[a]):`${vlink(TAGV[a])} – ${vlink(TAGV[b])}`)}
+function tagsLine(es){if(!es.some(e=>e.tg))return ""; // page data from an older process: no tag lists
+ const tg=[...new Set(es.flatMap(e=>e.tg||[]))];
+ return `<div class="tcm">${tg.length?`In ${tg.length} release tag${tg.length>1?"s":""}: ${tagRuns(tg).join(", ")}`:"In no release tag yet"}</div>`}
 const authLine=a=>a.length?`<div class="tcm">Author${a.length>1?"s":""}: <span class="tau">${a.slice(0,6).map(esc).join(", ")}${a.length>6?` +${a.length-6}`:""}</span></div>`:"";
 const ITEMS=[];
 const tipEl=document.createElement("div");tipEl.className="tip";tipEl.hidden=true;document.body.appendChild(tipEl);
@@ -413,16 +438,23 @@ function tipHtml(x){const subs=x.merged||[x];let h="";
    h+=`<div class="ta"><code>${esc(t.id)}</code>${t.u?`<a href="${esc(t.u)}" target="_blank" rel="noopener">${esc(TRK)} ↗</a>`:""}<a href="${GL}/-/merge_requests?scope=all&state=all&search=${encodeURIComponent(t.id)}" target="_blank" rel="noopener">GitLab MRs ↗</a><button data-copy="${esc(t.id)}">Copy ID</button></div>`;
    h+=aiTitle(AI[t.id],t);
    if(cs.length)h+=`<div class="tcm">Commits: ${cs.slice(0,6).map(c=>`<a href="${GL}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`).join(" ")}${cs.length>6?` +${cs.length-6}`:""}</div>`}
-  for(const t of m.ids||[])h+=aiDesc(AI[t.id],"the merge request descriptions and commit messages");
+  for(const t of m.ids||[])h+=aiDesc(AI[t.id],"the ticket's tracker title and commit messages");
   if(!m.ids.length&&m.es){const cs=[...new Set(m.es.flatMap(e=>e.c))];
    // an item can hold several changes with the same title: the AI text of the first 6, like the commits
    for(const e of m.es.slice(0,6))h+=aiTitle(AI[cKey(e)],e)+aiDesc(AI[cKey(e)],"the commit message");
    h+=`<div class="tcm">Commit${cs.length>1?"s":""}: ${cs.slice(0,6).map(c=>`<a href="${GL}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`).join(" ")}${cs.length>6?` +${cs.length-6}`:""} <span class="mut">(no ticket)</span></div>`}
   if(m.bp&&m.bp.length)h+=`<div class="tcm">${bpTag(m)} Also in ${m.bp.map(v=>vlink(v,vName(v))).join(", ")}</div>`;
+  h+=tagsLine([...m.ids.flatMap(t=>EBT[t.id]||[]),...(m.es||[])]);
   h+=authLine(authorsOf(m));
   h+=`</div>`}
  if(x.vs&&x.vs.length>1)h+=`<div class="tcm">Shipped in ${x.vs.map(v=>vlink(v,vName(v))).join(", ")}</div>`;
- return h+`<div class="ta"><button data-copy="${esc(subs.map(m=>cap(m.ti)).join("\n"))}">Copy text</button></div>`}
+ const why=reasoning(subs);
+ return h+`<div class="ta"><button data-copy="${esc(subs.map(m=>cap(m.ti)).join("\n"))}">Copy text</button>${why?`<button data-copy="${esc(why)}" title="How this change was built: why its commits were grouped, which lines it shipped in and why it is, or is not, a backport">Copy reasoning</button>`:""}</div>`}
+// debug text of a change (process.py "why", written unless dedup.explain is false): grouping and backport verdict per commit
+function reasoning(subs){const out=[];
+ for(const m of subs){const es=[...m.ids.flatMap(t=>EBT[t.id]||[]),...(m.es||[])].filter(e=>e.why);
+  for(const e of es){out.push(`## ${m.ti}`,`tickets: ${(e.k||[]).join(", ")||"none"}; commits: ${e.c.join(" ")}; shown in ${vName(e.v)}${(e.a||[]).length?`, also ${e.a.map(vName).join(", ")}`:""}; backport marked: ${e.bp&&Object.keys(e.bp).length?Object.entries(e.bp).map(([v,s])=>`${v} from ${s.join("/")}`).join("; "):"no"}`,...e.why.map(w=>"- "+w),"")}}
+ return out.join("\n").trim()}
 function showTip(it){if(it.isConnected===false)return; // a render replaced it meanwhile
  const b=it.getBoundingClientRect();
  tipIt=it;tipEl.innerHTML=tipHtml(ITEMS[+it.dataset.ix]);tipEl.hidden=false;
@@ -443,12 +475,12 @@ addEventListener("scroll",()=>{clearTimeout(openT);overIt=null;if(!tipEl.hidden&
 // --hh is inherited by every element: set it only when the header height changes
 let hh0=-1;const setHH=()=>{const h=document.querySelector("header").offsetHeight;if(h!==hh0){hh0=h;document.documentElement.style.setProperty("--hh",h+"px")}};setHH();
 document.getElementById("q").oninput=()=>{clearTimeout(qT);qT=setTimeout(render,200)};render();
-const R=D.review,M=D.meta||{};let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support branch and on the develop branch (unreleased)${M.tracker?`, and the ${esc(M.tracker)} release notes (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ${esc(M.tracker)} lists for it`:""}. Left out: merge commits${(M.excludePatterns||[]).length?`, and commits whose subject matches ${M.excludePatterns.map(p=>`<code>${esc(p)}</code>`).join(" or ")}`:""}. The first release counts from ${M.firstFrom?esc(M.firstFrom):"the start of the history"}.</p>`;
+const R=D.review,M=D.meta||{};let rv=`<p class="note">Sources: git tags (releases and their dates), commits after the last tag on each support branch and on the develop branch (unreleased)${M.tracker?`, and the ${esc(M.tracker)} release notes (ticket titles and types). Tickets are matched by ID; a ticket with no git commit is placed at the earliest version ${esc(M.tracker)} lists for it`:""}. Left out: merge commits${(M.excludePatterns||[]).length?`, and commits whose subject matches ${M.excludePatterns.map(p=>`<code>${esc(p)}</code>`).join(" or ")}`:""}. The first release counts from the first commit of the history.</p>`;
 const TO=R.trackerOnly||[];
 if(M.tracker)rv+=`<h3>${esc(M.tracker)} tickets with no matching git commit (${TO.length})</h3><table><tr><th>Ticket</th><th>Title</th><th>${esc(M.tracker)} versions</th></tr>${TO.map(t=>`<tr><td><a class="tk" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.ticket)}</a></td><td>${esc(t.title)}</td><td>${esc(t.versions.join(", "))}</td></tr>`).join("")}</table>`;
 if(M.tracker)rv+=`<h3>Version differs between git and ${esc(M.tracker)} (${R.versionMismatch.length})</h3><table><tr><th>Ticket</th><th>Shipped per git</th><th>Listed in ${esc(M.tracker)}</th></tr>${R.versionMismatch.map(m=>`<tr><td class="tk">${esc(m.ticket)}</td><td>${esc(m.git.join(", "))}</td><td>${esc(m.tracker.join(", "))}</td></tr>`).join("")}</table>`;
 const IA=R.invalidAuthors||[];
-rv+=`<h3>Git authors without a full name (${IA.length})</h3><p class="note">Shown as written in git. Map each one to a name in the config's <code>authors.aliases</code>, then run build and render again.</p><table><tr><th>Author as written</th><th>Commits</th></tr>${IA.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.commits)}</td></tr>`).join("")}</table>`;
+rv+=`<h3>Git authors without a full name (${IA.length})</h3><p class="note">Shown as written in git. Map each one to a name in the config's <code>authors.aliases</code>, then run process and render again.</p><table><tr><th>Author as written</th><th>Commits</th></tr>${IA.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.commits)}</td></tr>`).join("")}</table>`;
 if(D.sources&&D.sources.length)rv+=`<h3>${esc(M.tracker||"Tracker")} sources</h3><ul>${D.sources.map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></li>`).join("")}</ul>`;
 document.getElementById("rv").innerHTML=rv;
 }
