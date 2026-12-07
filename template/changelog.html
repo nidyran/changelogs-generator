@@ -80,21 +80,20 @@ svg.forks g:hover path{opacity:1;stroke-width:3}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #cols{position:relative;isolation:isolate}
 svg.links{position:absolute;left:0;top:0;pointer-events:none;z-index:3;overflow:visible}
-svg.links path{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-dasharray:5 4;opacity:.45}
-svg.links path.hot{opacity:1;stroke-width:2.5}
+svg.links path{fill:none;stroke:var(--acc);stroke-width:1.5;stroke-dasharray:5 4;opacity:0;transition:opacity .12s}
+svg.links path.hot,svg.links path.pin{opacity:1;stroke-width:2.5}
 .ruler{border-right:2px solid var(--mut);margin-right:6px;align-self:stretch;opacity:.5}
 .tick{text-align:right;padding-right:14px;font-size:11px;color:var(--mut);border-top:1px dotted var(--line);position:relative;display:flex;flex-direction:column;align-items:flex-end;padding-top:4px}
 .tick::after{content:"";position:absolute;right:3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--mut)}
 .tick.yr{border-top:2px solid var(--mut)}.tick.mo{border-top:1px solid var(--mut)}.tick b{font-size:13px;color:var(--fg)}
 .it{margin:0 8px 0 30px;padding:3px 8px;font-size:13px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;overflow-wrap:anywhere}
 .it .bt{flex:1 1 180px}.it a,.it .tx{color:var(--fg);text-decoration:none}.it a:hover{color:var(--acc)}
-.it.hot{background:var(--tagbg)}
+.it.hot,.it.pin{background:var(--tagbg)}
 .it.sh{border-left:2px dashed var(--acc)}
 .it.bc{border:1px dashed var(--acc);border-radius:7px;background:var(--tagbg);margin-top:3px;margin-bottom:3px;align-self:center}
 .it.bc .dot{flex:none}
 .idate{font-size:10px;font-family:ui-monospace,monospace;color:var(--mut);flex-basis:100%}
 .btp{font-size:10px;color:var(--mut);margin-left:auto;flex-basis:100%}
-.dd{color:var(--acc);cursor:help}
 .bpm{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:10px;font-weight:600;white-space:nowrap;cursor:help}
 .tg{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
 .tg[style]{background:hsl(var(--h) 70% var(--tgl));color:hsl(var(--h) 65% var(--tgf));border-color:hsl(var(--h) 45% var(--tgb))}
@@ -338,9 +337,10 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
   const keep=Object.values(byC).map(ps=>ps.find(p=>p.d0>p.c.lo&&p.d0<=p.c.hi)||ps.sort((a,b)=>a.c.hi<b.c.hi?1:-1)[0]);
   all.forEach(p=>{if(!keep.includes(p))drop.add(p)});sh[k0]=keep}
  for(let i=P.length-1;i>=0;i--)if(drop.has(P[i]))P.splice(i,1);
+ // one horizontal row for the versions of a shared change (streams in parallel), even when each got it on another day: the row
+ // sits at the earliest date, each box shows its own effective date; skipped when no date fits every version's range
  for(const ps of Object.values(sh)){if(ps.length<2)continue;
-  const lo=ps.map(p=>p.c.lo).sort().at(-1),hi=ps.map(p=>p.c.hi).sort()[0];
-  if(lo>=hi)continue;
+  const lo=ps.map(p=>p.c.lo).sort().at(-1),hi=ps.map(p=>p.c.hi).sort()[0];if(lo>=hi)continue;
   const d=ps.map(p=>p.d0).sort()[0],k=place(d,lo,hi);
   const g={ps,k,d};ps.forEach(p=>{p.k=k;p.g=g})}
  // rows: position date desc, headers first, then real date desc (shared first on the same date); each item takes the next
@@ -372,29 +372,39 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
  const drawn=new Set();
  for(const p of P){if(p.head)continue;const x=p.x,d=real(p);
   if(p.g&&!drawn.has(p.g)){drawn.add(p.g);const cs=p.g.ps.map(q=>q.col);h+=`<div class="bl" style="grid-column:${Math.min(...cs)}/${Math.max(...cs)+1};grid-row:${p.row}"></div>`}
-  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${p.g?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==d?esc(x.dLo)+" → ":""}${esc(d)}${x.merged?` · ${x.merged.length} separate changes`:""}${dateGap(p)}</span>${x.merged?`${whyTag(x)}<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
+  ITEMS.push(x);h+=`<div data-ix="${ITEMS.length-1}"${top[p.c.r.v]===p?` id="t-${esc(p.c.r.v)}"`:""} class="it${x.sh?" bc":""}${x.sh&&!p.g?" sh":""}"${x.sh?` data-sh="${esc(x.sh)}"`:""} style="grid-column:${p.col};grid-row:${p.row}"><span class="idate">${x.merged&&x.dLo&&x.dLo!==p.d0?esc(x.dLo)+" → ":""}${esc(p.g?p.d0:d)}${p.g&&p.d0!==p.g.d?` <span title="${esc("This row is placed at the earliest date of the change, "+p.g.d)}">(+${Math.round((ms(p.d0)-ms(p.g.d))/864e5)} d)</span>`:""}${x.merged?` · ${x.merged.length} separate changes`:""}</span>${x.merged?`${whyTag(x)}<ul class="mg">${x.merged.map(m=>`<li>${dotOf(m)}${txt(m)}${bpTag(m)}</li>`).join("")}</ul>`:`${dotOf(x)}<span class="bt">${txt(x)}${bpTag(x)}</span>`}<span class="btp">${esc(x.tp)}${tagsOf(x).map(tagChip).join("")}</span></div>`}
  const el=document.getElementById("cols");
  el.style.gridTemplateColumns=`64px repeat(${cols.length},300px)`;
  el.innerHTML=cards.length?h+`<svg class="links"></svg>`:`<div class="empty">No release matches.</div>`;
  links()}
-// a card shared by several versions: how many days after the first one each other version got the change
-function dateGap(p){if(!p.g)return"";const first=p.g.d,o=p.g.ps.filter(q=>q.d0&&q.d0!==first);if(!o.length)return"";
- const tip=p.g.ps.map(q=>`${vName(q.c.r.v)}: ${q.d0}`).join("\n");
- return ` <span class="dd" title="${esc("Added on a different day in each version\n"+tip)}">${o.map(q=>`${esc(vName(q.c.r.v))} +${Math.round((ms(q.d0)-ms(first))/864e5)} d`).join(" · ")}</span>`}
 // dashed connectors between the same change in different versions
+// the connectors of a shared change show on hover, and stay while the change is pinned by a click (one pin at a time; a second click unpins)
+let pinSh=null;
+const pinApply=()=>document.querySelectorAll("#cols [data-sh]").forEach(n=>n.classList.toggle("pin",n.dataset.sh===pinSh));
+document.getElementById("cols").addEventListener("click",e=>{const it=e.target.closest(".it[data-sh]");if(!it||e.target.closest("a,button"))return;
+ pinSh=pinSh===it.dataset.sh?null:it.dataset.sh;pinApply()});
+// a polyline with softly rounded corners
+function rounded(pts,r=6){let d=`M${pts[0][0]} ${pts[0][1]}`;
+ for(let i=1;i<pts.length-1;i++){const [px,py]=pts[i-1],[x,y]=pts[i],[nx,ny]=pts[i+1],l1=Math.hypot(x-px,y-py),l2=Math.hypot(nx-x,ny-y);
+  if(!l1||!l2){d+=`L${x} ${y}`;continue}
+  const q=Math.min(r,l1/2,l2/2);d+=`L${x+(px-x)/l1*q} ${y+(py-y)/l1*q}Q${x} ${y} ${x+(nx-x)/l2*q} ${y+(ny-y)/l2*q}`}
+ const e=pts.at(-1);return d+`L${e[0]} ${e[1]}`}
 function links(){const el=document.getElementById("cols"),svg=el.querySelector("svg.links");if(!svg)return;
- const g={};el.querySelectorAll(".it.sh").forEach(li=>(g[li.dataset.sh]=g[li.dataset.sh]||[]).push(li));
+ const g={};el.querySelectorAll(".it[data-sh]").forEach(li=>(g[li.dataset.sh]=g[li.dataset.sh]||[]).push(li));
  const pairs=Object.entries(g).filter(([,ls])=>ls.length>1),o=pairs.length?el.getBoundingClientRect():null;
  let p="",x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const [k,ls] of pairs){
   const pts=ls.map(li=>{const b=li.getBoundingClientRect();return {l:b.left-o.left,r:b.right-o.left,y:b.top-o.top+b.height/2}}).sort((a,b)=>a.l-b.l);
   for(const t of pts){x0=Math.min(x0,t.l-10);x1=Math.max(x1,t.r+10);y0=Math.min(y0,t.y-10);y1=Math.max(y1,t.y+10)}
   for(let i=1;i<pts.length;i++){const a=pts[i-1],c=pts[i];
-   if(Math.abs(a.l-c.l)<5){const x=a.l-6;p+=`<path data-sh="${esc(k)}" d="M${a.l} ${a.y}H${x}V${c.y}H${c.l}"/>`;continue}
-   const m=(a.r+c.l)/2;p+=`<path data-sh="${esc(k)}" d="M${a.r} ${a.y}H${m}V${c.y}H${c.l}"/>`}}
+   if(Math.abs(a.y-c.y)<2)continue; // same row: the band of a shared card already joins them
+   // a spine in the free lane left of the box it ends at: out of the first box at its own height, down the lane, a short stub into the
+   // second box; boxes in one column (or overlapping) share the lane left of the leftmost one
+   const near=Math.abs(a.l-c.l)<5||a.r>=c.l-4,x=(near?Math.min(a.l,c.l):c.l)-14;
+   p+=`<path data-sh="${esc(k)}" d="${rounded([[near?a.l:a.r,a.y],[x,a.y],[x,c.y],[c.l,c.y]])}"/>`;x0=Math.min(x0,x-4)}}
  // the svg covers only its connectors, not the whole page
  const w=p?x1-x0:0,ht=p?y1-y0:0;svg.setAttribute("width",w);svg.setAttribute("height",ht);svg.setAttribute("viewBox",p?`${x0} ${y0} ${w} ${ht}`:"0 0 0 0");
- svg.style.left=(p?x0:0)+"px";svg.style.top=(p?y0:0)+"px";svg.innerHTML=p;
- el.querySelectorAll(".it.sh").forEach(li=>{const on=v=>{el.querySelectorAll(`[data-sh="${CSS.escape(li.dataset.sh)}"]`).forEach(n=>n.classList.toggle("hot",v))};li.onmouseenter=()=>on(true);li.onmouseleave=()=>on(false)})}
+ svg.style.left=(p?x0:0)+"px";svg.style.top=(p?y0:0)+"px";svg.innerHTML=p;pinApply();
+ el.querySelectorAll(".it[data-sh]").forEach(li=>{const on=v=>{el.querySelectorAll(`[data-sh="${CSS.escape(li.dataset.sh)}"]`).forEach(n=>n.classList.toggle("hot",v))};li.onmouseenter=()=>on(true);li.onmouseleave=()=>on(false)})}
 // hover card on a change: issue tracker, GitLab and copy actions
 const GL=(D.meta&&D.meta.gitlabUrl)||"",TRK=(D.meta&&D.meta.tracker)||"Tracker";
 let AI=D.ai||{};
