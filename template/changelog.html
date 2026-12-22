@@ -50,6 +50,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
 svg.forks{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 svg.forks path{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:4 3;opacity:.7;pointer-events:stroke}
 svg.forks circle{fill:var(--card);stroke:var(--acc);stroke-width:2;pointer-events:all}
+svg.forks g.un path{stroke:var(--un);opacity:1}
 svg.forks g:hover path{opacity:1;stroke-width:3}
 .seg{position:absolute;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:var(--acc);opacity:.35}
 .seg.u{background:none;border-top:2px dashed var(--un);opacity:1;height:0;margin-top:-1px}
@@ -184,7 +185,7 @@ function lanes(q){
   const tagged=rs.filter(r=>!r.un),un=rs.find(r=>r.un);
   let tr="";
   if(tagged.length>1)tr+=`<div class="seg" style="left:${X(tagged[0].date)};width:${W(tagged[0].date,tagged.at(-1).date)}"></div>`;
-  if(un){const from=tagged.length?tagged.at(-1).date:(D.releases.find(r=>r.v===un.frm)||un).date;if(ms(un.date)>ms(from))tr+=`<div class="seg u" style="left:${X(from)};width:${W(from,un.date)}"></div>`}
+  if(un&&lineFork(l)!==un){const from=tagged.length?tagged.at(-1).date:(D.releases.find(r=>r.v===un.frm)||un).date;if(ms(un.date)>ms(from))tr+=`<div class="seg u" style="left:${X(from)};width:${W(from,un.date)}"></div>`}
   let i=0;
   for(const r of rs){if(r.hf&&!on.hf)continue;
    const match=!q||(r.v+" "+r.date+" "+r.tickets.map(t=>t.id+" "+t.ti).join(" ")+" "+(byV[r.v]||[]).map(e=>e.ti).join(" ")).toLowerCase().includes(q);
@@ -209,13 +210,16 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b
 // where each line starts: from its fork point on the parent line (the line of its first release's r.frm), up into the
 // new line and along it to that first release, e.g. 4.4.0 from 4.3.x at 55d2c07
 const lineOf=v=>(v.match(/\d+\.\d+/)||[v])[0]+".x";  // "v1.6.5" and "origin/support/1.9" -> "1.6.x", "1.9.x"
+// the release a line's connector runs to: its first one, when that starts from another line of the page; an unreleased
+// one means the line has no release yet: its connector is yellow and takes the place of the line's .seg.u
+function lineFork(l){const r=D.releases.filter(x=>x.line===l&&x.fk&&lineOf(x.frm)!==l).sort((a,b)=>ms(a.date)-ms(b.date))[0];
+ return r&&LINES.includes(lineOf(r.frm))?r:null}
 function forks(el){el.querySelector("svg.forks")?.remove();const o=el.getBoundingClientRect(),tr={};
  el.querySelectorAll(".lane").forEach(n=>{const t=n.querySelector(".track").getBoundingClientRect();tr[n.dataset.l]={l:t.left-o.left,w:t.width,y:t.top-o.top+t.height/2}});
  const px=(t,d)=>t.l+t.w*(ms(d)-t0)/(t1-t0);let p="";
- for(const l of LINES){const r=D.releases.filter(x=>x.line===l&&x.fk&&lineOf(x.frm)!==l).sort((a,b)=>ms(a.date)-ms(b.date))[0];
-  const a=r&&tr[lineOf(r.frm)],b=r&&tr[l];if(!a||!b)continue;
+ for(const l of LINES){const r=lineFork(l),a=r&&tr[lineOf(r.frm)],b=r&&tr[l];if(!a||!b)continue;
   const ax=px(a,r.fk.date),bx=Math.max(px(b,r.date),ax),c=Math.min(14,bx-ax),dy=b.y<a.y?6:-6;
-  p+=`<g><title>${esc(`${r.un?r.snap:r.v} started from ${lineOf(r.frm)} at ${r.fk.sha.slice(0,7)} (${r.fk.date})`+(r.fk.base?`, after ${r.fk.base}`:""))}</title>`
+  p+=`<g${r.un?' class="un"':""}><title>${esc(`${r.un?r.snap:r.v} started from ${lineOf(r.frm)} at ${r.fk.sha.slice(0,7)} (${r.fk.date})`+(r.fk.base?`, after ${r.fk.base}`:""))}</title>`
    +`<path d="M${ax} ${a.y}V${b.y-dy}Q${ax} ${b.y} ${ax+c} ${b.y}H${bx}"/><circle cx="${ax}" cy="${a.y}" r="4"/></g>`}
  el.insertAdjacentHTML("afterbegin",`<svg class="forks" width="${el.scrollWidth}" height="${el.scrollHeight}">${p}</svg>`)}
 // timeline labels: kept inside their track (lo..hi); placed newest first (bs is in date order), so a label that would

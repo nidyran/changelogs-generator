@@ -125,6 +125,36 @@ console.log(JSON.stringify([lo,place("2023-07-04",lo["4.1.0"],"2023-10-11"),plac
         self.assertEqual(json.loads(r.stdout), ["qa", "1.10.x", "1.9.x", "1.2.x"])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_line_without_release_is_all_yellow(self):
+        """LIN-12..14: a line with no release yet has one unreleased (yellow) connector from its fork point to its snapshot,
+        with no second dashed line over it; a line with a release keeps its blue connector and its yellow end."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = (re.search(r"const X=d=>[\s\S]*?\nfunction lanes\(q\)\{[\s\S]*?(?=\n// a click on a version number)", html).group(0) + "\n"
+               + re.search(r"const lineOf=[\s\S]*?(?=\n// timeline labels)", html).group(0))
+        js = """
+const esc=s=>String(s),ms=d=>Date.parse(d+"T00:00:00Z"),t0=ms("2026-01-01"),t1=ms("2026-12-31"),on={hf:true},sel={},byV={},declutter=()=>{};
+const LINES=["qa","1.4.x","1.3.x","0.9.x"],r=(line,v,date,o)=>({line,v,date,tickets:[],snap:v,...o}),fk=date=>({sha:"11fe4c1aaa",date});
+const D={releases:[r("1.3.x","1.3.0","2026-03-01",{frm:"1.2.0",fk:fk("2026-02-01")}),r("1.3.x","1.3.2","2026-06-01",{frm:"1.3.0",fk:fk("2026-03-01")}),
+ r("1.3.x","1.3.3-SNAPSHOT","2026-10-01",{un:true,frm:"1.3.2",fk:fk("2026-06-01")}),
+ r("1.4.x","1.4.0-SNAPSHOT","2026-10-01",{un:true,frm:"1.3.2",fk:fk("2026-02-15")}),
+ r("qa","QA","2026-09-01",{un:true,frm:"1.3.2"}),r("0.9.x","0.9.1","2026-05-01",{frm:"1.3.0",fk:fk("2026-03-01")})]};
+let svg="";const box={left:0,top:0,width:1000,height:58};
+const el={innerHTML:"",getBoundingClientRect:()=>box,querySelector:()=>null,insertAdjacentHTML:(p,h)=>{svg=h},
+ querySelectorAll:q=>q===".lane"?LINES.map(l=>({dataset:{l},querySelector:()=>({getBoundingClientRect:()=>box})})):[]};
+const document={getElementById:()=>el};
+""" + src + """
+lanes("");
+const lane=l=>el.innerHTML.split('<div class="lane"').find(x=>x.startsWith(` data-l="${l}"`));
+console.log(JSON.stringify([LINES.map(l=>(lane(l).match(/class="seg u"/g)||[]).length),svg.match(/<g[^>]*><title>\\S+/g)]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        segs, connectors = json.loads(r.stdout)
+        # 1.4.x: its connector is the yellow line; qa: no lineage, so no connector and it keeps the segment; 1.3.x: its end
+        self.assertEqual(segs, [1, 0, 1, 0])
+        # 1.3.x has no connector here (its parent 1.2.x is not on the page); 0.9.x starts with a release: blue
+        self.assertEqual(connectors, ['<g class="un"><title>1.4.0-SNAPSHOT', "<g><title>0.9.1"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_timeline_labels_fit(self):
         """Timeline labels stay inside the track; one that would overlap the label kept on its right is hidden."""
         html = open(TEMPLATE, encoding="utf-8").read()
