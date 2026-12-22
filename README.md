@@ -70,7 +70,7 @@ LLM about new tickets).
 | `title` | page heading and browser title; the version range (e.g. `1.0.0 → 1.2.0`) is added from the releases |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the issue-tracker link on each ticket (`{id}` in the URL); prefixes listed get no link |
 | `topics` | `{name: regex}`: groups the changes of a release by topic (case-insensitive, first match wins, else "Other") |
-| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release starts at the root commit) |
+| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release starts at the root commit). A component tag is skipped with a warning: a tag off every support branch and develop whose `pom.xml` is at another version's snapshot |
 | `versions.supportBranches` | `[{line, branch}]`: each support line and its branch (unreleased work after the last tag) |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a branch of a test environment (e.g. `release/qa`) that is no support line. It gets a column of its own, labelled `version`, listing what `ref` has beyond `from` and is not already listed on a release, support branch or develop; it takes no part in backport detection |
 | `versions.develop` | the develop line: version label, line, base tag, ref |
@@ -105,7 +105,7 @@ its description, and `llm.commitOnlyRule` appended to the title and tags prompts
 
 Every call of a change (description, title, tags) gets the same prompt: an optional `Ticket title: <tracker title>` line, then `Commit messages:` and every distinct full commit message (subject and body, from `paths.raw`) with the ticket IDs removed, joined by `---` and truncated at `llm.maxTextChars`. A ticket's prompt uses the commits of every change naming it. Changes with no commit message are skipped. Only the IDs matched by `dedup.ticketPatterns` are removed, so `SHA-256` or `UTF-8` stay in the text.
 
-Every LLM call sends `llm.temperature` (default 0.2, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run. `llm.reasoningEffort` (`none`, `minimal`, `low`, `medium` or `high`; shipped as `none`) is sent as `reasoning_effort`; without it the field is not sent and the model's default applies.
+Every LLM call sends `llm.temperature` (default 0.4, from 0 to 2) and `llm.maxTokens` (default 2048, output tokens of one reply) when those keys are missing; `enrich --temperature T --max-tokens N` overrides them for one run. `llm.reasoningEffort` (`none`, `minimal`, `low`, `medium` or `high`; shipped as `none`) is sent as `reasoning_effort`; without it the field is not sent and the model's default applies.
 
 ### Run log
 

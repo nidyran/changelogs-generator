@@ -45,12 +45,12 @@ until it succeeds, whatever the failure (`llm.retries` only limits the tracker r
 
 ## LLM sampling settings
 
-`llm.temperature` (default 0.2, 0 to 2) and `llm.maxTokens` (default 2048, whole number from 1) are sent with every call as `temperature` and `max_tokens`;
+`llm.temperature` (default 0.4, 0 to 2) and `llm.maxTokens` (default 2048, whole number from 1) are sent with every call as `temperature` and `max_tokens`;
 `enrich --temperature T --max-tokens N` overrides them for one run. Logic: `setting` in `src/enrich.py`; tests: `LlmSettingsTest` in `tests/test_complete_retries.py`.
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
-| LLM-01 | `llm.temperature` and `llm.maxTokens` missing (or `null`) | `enrich` | Requests carry `temperature` 0.2 and `max_tokens` 2048 |
+| LLM-01 | `llm.temperature` and `llm.maxTokens` missing (or `null`) | `enrich` | Requests carry `temperature` 0.4 and `max_tokens` 2048 |
 | LLM-02 | `llm.temperature` 0, `llm.maxTokens` 512 | `enrich` | Requests carry 0 and 512 (0 is a value, not missing) |
 | LLM-03 | `--temperature 0.7 --max-tokens 300` with other values in the config | `enrich` | The flags win for that run |
 | LLM-04 | `llm.temperature` 3, `"hot"` or `true`; `llm.maxTokens` 0, 12.5 or -5 | `enrich` | Stops before any call: `llm.<name> must be a ... number from <lo> to <hi>` |

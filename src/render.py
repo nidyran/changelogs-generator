@@ -3,12 +3,13 @@
   paths.changes (process sections) + paths.ai (enrich: LLM descriptions, short titles and tags, one JSON line per change)
       -> page data: the process sections, "ai" for the changelog's tickets and ticketless changes, their titles replaced by
          the AI short titles, an "other" type replaced by the type of the AI title's keyword (KEYWORD_TYPES), and
-         meta.generated (when the page was built) for the page header
+         meta.generated (when the page was built) and meta.kpis (release tags, commits, ticket link rate, LLM requests, unreleased work, noise:
+         common.kpis) for the page header
       -> paths.html (template with /*DATA*/null replaced by the page data)
 """
 import datetime, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import config, path, log, capped, ai_coverage, load_doc, load_ai, valid_text, ticketless
+from common import config, path, log, capped, ai_coverage, load_doc, load_ai, valid_text, ticketless, kpis
 from enrich import title_issues, TITLE_MAX, TAGS
 
 CFG = config()
@@ -67,6 +68,15 @@ for e in data["entries"]:
 if sets:
     data["meta"]["tagSets"] = [list(s) for s in sets]
     log(f"release tags: {len(sets)} distinct tag lists for {len(data['entries'])} changes")
+k = data["meta"]["kpis"] = kpis(data, ai)
+pct = lambda a, b: f"{100 * a / b:.0f}%" if b else "n/a"
+log(f"KPIs: {k['tags']} release tags on {k['lines']} lines, {k['commits']} commits in {k['changes']} changes, {k['tickets']} tickets; "
+    f"{pct(k['linked'], k['commits'])} of commits ({k['linked']}/{k['commits']}) and {pct(k['changesLinked'], k['changes'])} of changes linked to a ticket; "
+    + (f"{k['llmCalls']} LLM requests ({k['llmRetries']} retried) for {k['llmChanges']} changes" if k["llmCalls"] is not None
+       else "LLM requests unknown (no count in the AI results: run enrich)")
+    + f"; {k['unreleasedChanges']} changes ({k['unreleasedTickets']} tickets) not in any tag yet; "
+    + (f"{pct(k['excluded'], k['scanned'])} of commits filtered as noise ({k['excluded']}/{k['scanned']})" if k["scanned"]
+       else "noise unknown (no commit counts in the changes: run process)"))
 data["meta"]["generated"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 log(f"AI short titles: {count(ids, 'title')}/{len(ids)} tickets and {count(cids, 'title')}/{len(cids)} ticketless changes have one; "
     + (f"{n_title} titles replaced" if LLM.get("replaceTitles", False) else "shown in the hover card only (llm.replaceTitles is false)")

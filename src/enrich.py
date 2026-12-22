@@ -1,5 +1,6 @@
 """Step 3: write an AI description, title and component tags for each ticket and ticketless change to paths.ai
-(out/ai-data.jsonl): one JSON line per change, {"id": ticket ID or "commit:<sha>", "desc", "title", "tags", ...}, appended as
+(out/ai-data.jsonl): one JSON line per change, {"id": ticket ID or "commit:<sha>", "desc", "title", "tags", "calls" (LLM
+requests sent for it), "retries" (those that failed and were sent again), ...}, appended as
 each change finishes. The file is emptied when the step starts, so every run asks the LLM about every change again (the
 llm-cache-proxy in front of the LLM answers repeated prompts); it never survives a re-run. paths.changes is only read;
 render.py merges both into the page.
@@ -18,7 +19,7 @@ A change without commit messages is skipped.
 Usage:
   python src/enrich.py   # every ticket and ticketless change of the changelog
   options: --model M, --base-url U, --workers N (parallel, default llm.workers, else 5),
-           --temperature T (default llm.temperature, else 0.2), --max-tokens N (output tokens per reply, default llm.maxTokens, else 2048)
+           --temperature T (default llm.temperature, else 0.4), --max-tokens N (output tokens per reply, default llm.maxTokens, else 2048)
 """
 import argparse, concurrent.futures, datetime, email.utils, threading, json, os, re, sys, time, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -111,6 +112,7 @@ TITLE_RE = re.compile(r"^(?:" + "|".join(map(re.escape, TITLE_KEYWORDS)) + r") [
 MAX_WAIT = 60  # longest wait in seconds between two tries of an LLM call, unless the server asks for more (Retry-After)
 MAX_RETRY_AFTER = 3600  # a longer Retry-After is cut to this: another key or model behind the endpoint may be free before
 STOP = threading.Event()  # set on Ctrl+C: ends the waits of the LLM calls being retried
+CALLS = threading.local()  # per worker: the requests complete() sent ("sent") and how many of them failed ("failed")
 
 
 def title_ok(t):
@@ -233,6 +235,7 @@ def complete(user, model, base, system=SYSTEM):
     while True:
         attempt += 1
         wait = min(5 * attempt, MAX_WAIT)
+        CALLS.sent = getattr(CALLS, "sent", 0) + 1
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 res = json.load(r)
@@ -248,6 +251,7 @@ def complete(user, model, base, system=SYSTEM):
                 err = f"HTTP {e.code}"
         except Exception as e:  # network error, timeout, reply cut off or malformed
             err = f"{type(e).__name__}: {e}"
+        CALLS.failed = getattr(CALLS, "failed", 0) + 1
         if VERBOSE: print(f"  {err}; retry {attempt} in {wait}s", flush=True)
         if STOP.wait(wait):
             raise SystemExit("stopped")
@@ -308,7 +312,7 @@ def main():
     print(f"parameters: model={a.model} base_url={a.base_url} temperature={TEMPERATURE} max_tokens={MAX_TOKENS} reasoning_effort={REASONING_EFFORT or 'not sent'} workers={a.workers} "
           f"retries=until success tags={want_tags}", flush=True)
     lock = LOCK
-    done = dict(changes=0, desc=0, title=0, tags=0, failed=0, skipped=0)
+    done = dict(changes=0, desc=0, title=0, tags=0, failed=0, skipped=0, calls=0, retries=0)
     errors = []
 
     def progress():
@@ -334,6 +338,12 @@ def main():
                 progress()
             return
         rec = {}
+        CALLS.sent = CALLS.failed = 0
+
+        def calls():
+            """Call with the lock held: the LLM requests this change took, kept in its record (render sums them for the page)."""
+            rec.update(calls=CALLS.sent, retries=CALLS.failed)
+            done["calls"] += CALLS.sent; done["retries"] += CALLS.failed
         now = lambda: datetime.datetime.now().isoformat(timespec="seconds")
         try:
             desc, model = complete(prompt(w), a.model, a.base_url, SYSTEM if w["title"] else COMMIT_SYSTEM)
@@ -352,9 +362,10 @@ def main():
                 if VERBOSE: print(f"  {i}: failed: {e}", flush=True)
                 done["failed"] += 1
                 errors.append(f"{i}: {e}")
-                if rec: write(i, rec)  # keep what was written before the failed call
+                if rec: calls(); write(i, rec)  # keep what was written before the failed call
             return
         with lock:
+            calls()
             write(i, rec)
             done["desc"] += 1
             done["title"] += bool(rec.get("title"))
@@ -375,7 +386,8 @@ def main():
         for j in jobs: j.result()  # raises what a worker did not handle
     out.close()
     print(f"done: {done['desc']} description(s), {done['title']} title(s), {done['tags']} tag set(s) written, "
-          f"{done['failed']} failed{f' (first: {errors[0]})' if errors else ''}, {done['skipped']} skipped")
+          f"{done['failed']} failed{f' (first: {errors[0]})' if errors else ''}, {done['skipped']} skipped; "
+          f"{done['calls']} LLM request(s) sent, {done['retries']} of them failed and retried")
 
 
 if __name__ == "__main__":

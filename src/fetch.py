@@ -15,6 +15,7 @@ Every non-merge commit is kept: dedup.excludePatterns are applied by process, so
 Ticket titles go to paths.trackerCache (tracker.py), for the tickets named by the subjects of the commits process keeps.
 """
 import subprocess, re, sys, os, time, functools
+import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import config, path, save, log, eta, lineage, vkey, tag_masks
 from changes import Tickets, excluder
@@ -36,8 +37,34 @@ except ValueError as e:
     sys.exit(str(e))
 excluded_by = excluder(DD, TICKET)
 
+
+def pom_version(ref):
+    """The project's own version in the pom.xml of ref (${revision} resolved, else the parent's); None without a readable pom."""
+    pom = subprocess.run(["git", "-C", REPO, "show", ref + ":pom.xml"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    try:
+        root = ET.fromstring(pom)
+    except ET.ParseError:
+        return None
+    v = root.findtext("{*}version") or root.findtext("{*}parent/{*}version") or ""
+    return (root.findtext("{*}properties/{*}revision") or "" if v.strip() == "${revision}" else v).strip() or None
+
+
+def foreign_snapshot(tag):
+    """The pom version of a tag set on another version's snapshot (tag 1.4.5 on 1.4.4-SNAPSHOT), else None."""
+    v = pom_version(tag) or ""
+    m = re.fullmatch(r"(\d+(?:\.\d+)+)[-.]SNAPSHOT", v)
+    return v if m and m.group(1) != tag.lstrip("v") else None
+
+
 tags = [t for t in git("tag", "-l", VC["tagGlob"]).split() if re.fullmatch(VC["tagRegex"], t)]
-tags.sort(key=vkey)
+# A tag of one component (tag 1.4.5 for a gateway image, cut from support/1.4.x while its pom is at 1.4.4-SNAPSHOT) is
+# no release of the product: no support branch nor develop holds it, and its pom is at the snapshot of another version. Both
+# are needed: real releases are tagged off the branches too, or on a branch whose pom has already moved to the next snapshot.
+off_branch = git("tag", "-l", VC["tagGlob"], *[a for b in [*VC["supportBranches"], {"branch": VC["develop"]["ref"]}] for a in ("--no-merged", b["branch"])]).split()
+skipped = {t: v for t in off_branch if t in tags and (v := foreign_snapshot(t))}
+tags = sorted((t for t in tags if t not in skipped), key=vkey)
+for t, v in skipped.items():
+    log(f"WARNING: tag {t} is not listed as a release: its pom.xml is at {v} and no support branch or develop holds it")
 log(f"repo {REPO}: {len(tags)} release tags" + (f" ({tags[0]} .. {tags[-1]})" if tags else ""))
 log("reading tag dates")
 day = lambda ref: git("log", "-1", "--format=%cs", ref).strip()
@@ -80,7 +107,7 @@ def snapshot(r):
 
 
 commits, range_commits = {}, {}
-is_release = lambda t: re.fullmatch(VC["tagRegex"], t) is not None
+is_release = set(tags).__contains__
 T_RANGES = time.monotonic()
 for n, r in enumerate(ranges, 1):
     rng = f"{r['frm']}..{r['to']}" if r["frm"] else r["to"]

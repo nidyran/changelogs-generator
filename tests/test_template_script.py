@@ -24,7 +24,7 @@ class TemplateScriptTest(unittest.TestCase):
         html = open(TEMPLATE, encoding="utf-8").read()
         src = re.search(r"const plural=[\s\S]*?\nfunction lineage\(r\)\{[\s\S]*?</div>`\}", html).group(0)
         js = src + """
-const esc=s=>String(s),vlink=v=>v;
+const esc=s=>String(s),vlink=(v,l=v)=>l;
 const fork={v:"4.4.0",frm:"4.3.12",to:"4.4.0",fk:{sha:"55d2c0721c",date:"2026-05-15",base:"4.3.3",after:356,ahead:76,behind:99,missing:["4.3.4 – 4.3.12"]}};
 const anc={v:"4.3.12",frm:"4.3.11",to:"4.3.12",fk:{sha:"4e61d0b07e",date:"2026-09-17",base:"4.3.11",after:0,ahead:42,behind:0,missing:[]}};
 const big={v:"4.2.3",frm:"4.2.2",to:"4.2.3",st:{new:88,dup:7717,excluded:8468},fk:{sha:"1aaaa39212",date:"2024-05-24",base:"4.2.2",after:0,ahead:16273,behind:0,missing:[]}};
@@ -33,7 +33,7 @@ console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage(
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         line, tip, anc, none, big, small = json.loads(r.stdout)
-        self.assertIn("Started at <code>55d2c07</code> (2026-05-15), 356 commits after <b>4.3.3</b>, on the history of <b>4.3.12</b></div>", line)
+        self.assertIn("Forked from the <b>4.3.x</b> line on 2026-05-15 (<code>55d2c07</code>), 356 commits after <b>4.3.3</b></div>", line)
         self.assertNotIn("Not included", line.split(">", 1)[1])  # visible text only; the tooltip has it
         self.assertEqual(tip.split("\n"), ["Fork point: git merge-base 4.3.12 4.4.0", "Last release in its history: 4.3.3 + 356 commits",
                                            "76 new commits", "Not included: 4.3.4 – 4.3.12, 99 commits of 4.3.12 (their fixes show here only if ported)"])
@@ -48,20 +48,22 @@ console.log(JSON.stringify([lineage(fork),lineageTip(fork),lineage(anc),lineage(
     def test_line_start_box(self):
         """The bottom of a line's column says where the line starts, from its oldest release."""
         html = open(TEMPLATE, encoding="utf-8").read()
-        src = re.search(r"function lineStart[\s\S]*?(?=\nconst CLOSED)", html).group(0)
+        src = re.search(r"const forkedFrom=.*", html).group(0) + "\n" + re.search(r"function lineStart[\s\S]*?(?=\nconst CLOSED)", html).group(0)
         js = src + """
-const esc=s=>String(s),vlink=v=>v,ms=d=>Date.parse(d+"T00:00:00Z"),lineageTip=r=>"tip "+r.frm;
+const esc=s=>String(s),vlink=(v,l=v)=>l,ms=d=>Date.parse(d+"T00:00:00Z"),lineageTip=r=>"tip "+r.frm;
 const rs=[{v:"1.4.0",line:"1.4.x",date:"2026-09-01",un:true,frm:"1.3.2",fk:{sha:"11fe4c1aaa",date:"2026-05-01",behind:86}},
  {v:"1.3.1",line:"1.3.x",date:"2026-03-01",frm:"1.3.0",fk:{sha:"abc",date:"2026-02-20",behind:0}},
  {v:"1.3.0",line:"1.3.x",date:"2026-01-10",frm:"1.2.1",fk:{sha:"9f8e7d6c5b",date:"2026-01-02",behind:3}},
- {v:"qa",line:"qa",date:"2026-09-02",un:true,frm:"1.3.2"},{v:"x",line:"x",date:"2026-01-01"}];
-console.log(JSON.stringify(["1.4.x","1.3.x","qa","x","none"].map(l=>lineStart(l,rs))));"""
+ {v:"qa",line:"qa",date:"2026-09-02",un:true,frm:"1.3.2"},{v:"x",line:"x",date:"2026-01-01"},
+ {v:"uat",line:"uat",date:"2026-09-02",un:true,frm:"develop",fk:{sha:"abcdef1234",date:"2026-08-01",behind:2}}];
+console.log(JSON.stringify(["1.4.x","1.3.x","qa","x","none","uat"].map(l=>lineStart(l,rs))));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
-        dev, sup, qa, no_frm, none = json.loads(r.stdout)
+        dev, sup, qa, no_frm, none, uat = json.loads(r.stdout)
         self.assertIn("line starts here", dev)
-        self.assertIn("<b>1.4.x</b> forked at <code>11fe4c1</code> (2026-05-01) from the history of <b>1.3.2</b>", dev)
-        self.assertIn("<b>1.3.x</b> forked at <code>9f8e7d6</code> (2026-01-02) from the history of <b>1.2.1</b>", sup)  # oldest release of the line
+        self.assertIn("<b>1.4.x</b> forked at <code>11fe4c1</code> (2026-05-01) from the <b>1.3.x</b> line", dev)
+        self.assertIn("from <b>develop</b></div>", uat)  # cut from a branch: its name
+        self.assertIn("<b>1.3.x</b> forked at <code>9f8e7d6</code> (2026-01-02) from the <b>1.2.x</b> line", sup)  # oldest release of the line
         self.assertIn("<b>qa</b> started from <b>1.3.2</b></div>", qa)  # no lineage: no date
         self.assertEqual((no_frm, none), ("", ""))
 
@@ -135,6 +137,30 @@ console.log(JSON.stringify([fitLabels([{l:0,r:30},{l:20,r:50},{l:100,r:130},{l:1
         crowded, left = json.loads(r.stdout)
         self.assertEqual([(f["dx"], f["show"]) for f in crowded], [(0, False), (0, True), (0, True), (-30, True)])
         self.assertEqual((left[0]["dx"], left[0]["show"]), (10, True))  # pulled inside the left edge
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_timeline_newest_label_wins(self):
+        """A wide snapshot label pulled left at the track's end hides the tag label before it, not the other way round
+        (4.4.4-SNAPSHOT on the day 4.4.3 was tagged, with 4.4.2's label just left of the end)."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"function fitLabels\(.*\n.*\n", html).group(0)
+        js = src + "console.log(JSON.stringify(fitLabels([{l:50,r:80},{l:160,r:190},{l:185,r:255}],0,200)));"
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([(f["dx"], f["show"]) for f in json.loads(r.stdout)], [(0, True), (0, False), (-55, True)])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_snapshot_header_above_same_day_tag(self):
+        """A support line tagged on the newest date: its snapshot card heads the column, the new tag comes right below."""
+        html = open(TEMPLATE, encoding="utf-8").read()
+        src = re.search(r"const real=.*\n.*\n P\.sort\(.*\n", html).group(0)
+        js = """const tag={v:"4.4.3",un:false},snap={v:"4.4.x (unreleased)",un:true},dev={v:"4.5.0 (unreleased)",un:true};
+const P=[{k:"2026-12-07",ph:0,head:true,c:{r:tag}},{k:"2026-12-07",ph:1,d0:"2026-12-07",c:{r:tag}},
+ {k:"2026-12-07",ph:0,head:true,c:{r:snap}},{k:"2026-12-07",ph:0,head:true,c:{r:dev}},{k:"2026-11-03",ph:0,head:true,c:{r:{v:"4.4.2"}}}];
+""" + src + "console.log(JSON.stringify(P.map(p=>p.c.r.v+(p.head?'':' item'))));"
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), ["4.4.x (unreleased)", "4.5.0 (unreleased)", "4.4.3", "4.4.3 item", "4.4.2"])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_title_range_from_data(self):

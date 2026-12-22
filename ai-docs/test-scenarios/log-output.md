@@ -7,7 +7,7 @@ Tests: `tests/test_log_output.py`, the verbose pipeline run in `tests/test_chang
 |---|---|---|---|
 | LOG-01 | Any config | `python changelog.py all` | The log starts with `parameters:` listing command and steps, verbosity, repo, versions, develop, environments, dedup, tracker, llm (temperature, maxTokens, workers, `retries until success`, tracker title retries), paths; the `dedup` entry includes `similarity` |
 | LOG-02 | The LLM key variable set to a value | Same | `key <VAR> set`; the value never appears in the log. Unset: `key <VAR> not set` |
-| LOG-03 | `llm.temperature` missing | Same | The block shows the default 0.2 and 2048 |
+| LOG-03 | `llm.temperature` missing | Same | The block shows the default 0.4 and 2048 |
 | LOG-04 | `enrich --workers 2` | Run | `parameters: model=... temperature=... workers=2 ...` before the first ticket |
 | LOG-05 | Default (not verbose) | `fetch` | Ranges show `[n/N]` and `n/N (p%), ~Ns left`; `wrote out/raw-data.json: …` |
 | LOG-06 | Default | `process` | One line per exclusion pattern with its count, no commit subjects. Author alias mappings are not listed; the warning for names without alias is |

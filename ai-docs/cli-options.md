@@ -20,7 +20,7 @@ Put them before the step name. They work with every step.
 | `enrich` | `--model M` | str | `llm.model` (exits with an error if neither is set) |
 | `enrich` | `--base-url U` | str | `llm.baseUrl` |
 | `enrich` | `--workers N` | int | `llm.workers`, else 5 (LLM calls in parallel) |
-| `enrich` | `--temperature T` | float | `llm.temperature`, else 0.2 |
+| `enrich` | `--temperature T` | float | `llm.temperature`, else 0.4 |
 | `enrich` | `--max-tokens N` | int | `llm.maxTokens`, else 2048 (output tokens per reply) |
 | `render` | none | | Renders `paths.changes` and `paths.ai` into `paths.html` |
 | `all` | `--no-enrich` | flag | Runs only fetch, process and render (no LLM) |

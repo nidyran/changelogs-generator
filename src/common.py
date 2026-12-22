@@ -34,7 +34,7 @@ def capped(items, n=10):
     return items if VERBOSE or len(items) <= n else items[:n] + [f"... {len(items) - n} more (--verbose lists all)"]
 
 
-DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.2, 2048
+DEFAULT_TEMPERATURE, DEFAULT_MAX_TOKENS = 0.4, 2048
 DEFAULT_SIMILARITY = 0.7  # dedup.similarity when the config has none: a flow that only passes its own settings needs no such key
 
 
@@ -110,6 +110,46 @@ def ai_coverage(releases, ai):
         per_release.append((r["v"], len(r["tickets"]) - len(miss), len(r["tickets"])))
     return dict(total=len(ids), covered=len(ids) - len(missing), missing=missing,
                 per_release=per_release, unknown=sorted(set(ai) - ids))
+
+
+def kpis(data, ai):
+    """The figures at the top of the page, from the process sections and the AI records (paths.ai, every record of the
+    last enrich run): release tags, commits and changes listed, tickets, the share of listed commits linked to a ticket,
+    the LLM requests enrich sent (None when no record carries the count: an older paths.ai, or no enrich run), the work
+    not in any tag yet (changes and tickets only on unreleased lines, per unreleased version) and the noise process
+    filtered out (meta.commits: distinct commits scanned and excluded by dedup.excludePatterns; None from an older process)."""
+    versions = {r["v"] for r in data["releases"]}
+    tagged = {r["v"] for r in data["releases"] if not r.get("un")}
+    entries = [e for e in data["entries"] if not versions.isdisjoint([e["v"], *e.get("a", [])])]
+    commits, linked = set(), set()
+    for e in entries:
+        commits.update(e["c"])
+        if e["k"]:
+            linked.update(e["c"])
+    counted = [r for r in ai.values() if "calls" in r]
+    return dict(tags=sum(1 for r in data["releases"] if not r.get("un")), lines=len({r["line"] for r in data["releases"]}),
+                commits=len(commits), linked=len(linked), changes=len(entries),
+                changesLinked=sum(1 for e in entries if e["k"]),
+                tickets=len({t["id"] for r in data["releases"] for t in r["tickets"]}),
+                llmCalls=sum(r["calls"] for r in counted) if counted else None,
+                llmRetries=sum(r.get("retries", 0) for r in counted) if counted else None,
+                llmChanges=len(counted), **unreleased(data, entries, tagged), **noise((data.get("meta") or {}).get("commits")))
+
+
+def unreleased(data, entries, tagged):
+    """Changes and tickets not shipped in any tag yet: on unreleased lines (develop snapshot, environment branches) only."""
+    waiting = [e for e in entries if tagged.isdisjoint([e["v"], *e.get("a", [])])]
+    shipped = {t["id"] for r in data["releases"] if r["v"] in tagged for t in r["tickets"]}
+    return dict(unreleasedChanges=len(waiting),
+                unreleasedTickets=len({t["id"] for r in data["releases"] if r["v"] not in tagged for t in r["tickets"]} - shipped),
+                unreleasedLines=[[r["v"], sum(1 for e in waiting if r["v"] in (e["v"], *e.get("a", [])))]
+                                 for r in data["releases"] if r["v"] not in tagged])
+
+
+def noise(commits):
+    """meta.commits ({scanned, excluded}: distinct commits) -> the page's noise figures; None when process did not count them."""
+    commits = commits or {}
+    return dict(scanned=commits.get("scanned"), excluded=commits.get("excluded"))
 
 
 def newer_inputs(output, inputs):

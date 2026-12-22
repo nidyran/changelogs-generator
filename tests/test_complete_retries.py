@@ -33,6 +33,13 @@ class CompleteRetryTest(unittest.TestCase):
         r, n = self.call([http(400), urllib.error.URLError("down"), ok('{"User Safety": "safe"}'), ok("Done")])
         self.assertEqual((r, n), (("Done", "m"), 4))
 
+    def test_requests_counted(self):
+        """Every request sent is counted for the change's record (calls), and each failed one (retries)."""
+        enrich.CALLS.sent = enrich.CALLS.failed = 0
+        self.call([http(500), urllib.error.URLError("down"), ok("Done")])
+        self.call([ok("Again")])
+        self.assertEqual((enrich.CALLS.sent, enrich.CALLS.failed), (4, 2))
+
     def test_bad_reply_shape_retried(self):
         r, n = self.call([io.BytesIO(b"not json"), io.BytesIO(b'{"choices": []}'), ok("Done")])
         self.assertEqual((r, n), (("Done", "m"), 3))
@@ -115,7 +122,7 @@ class LlmSettingsTest(unittest.TestCase):
             self.assertEqual(json.load(f)["llm"]["reasoningEffort"], "none")
 
     def test_shipped_config_uses_defaults_when_keys_are_absent(self):
-        self.assertEqual((enrich.DEFAULT_TEMPERATURE, enrich.DEFAULT_MAX_TOKENS), (0.2, 2048))
+        self.assertEqual((enrich.DEFAULT_TEMPERATURE, enrich.DEFAULT_MAX_TOKENS), (0.4, 2048))
 
 
 if __name__ == "__main__":

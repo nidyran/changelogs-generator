@@ -13,7 +13,7 @@ QA = "QA (release/qa)"
 
 # runs the whole page script on a stub DOM; c-* and t-* elements exist only when render() has drawn them
 PAGE_JS = r"""
-const els={},docOn={},winOn={},log=[];let gap=0,over=null,out=null,tip=null;
+const els={},docOn={},winOn={},clicks={},log=[];let gap=0,over=null,out=null,tip=null;
 // timers run at once; with timers=[] they wait for flush()
 let timers=null;
 globalThis.setTimeout=f=>timers?timers.push(f):(f(),0);globalThis.clearTimeout=id=>{if(timers&&id)timers[id-1]=null};
@@ -22,7 +22,7 @@ const pending=()=>timers.filter(Boolean).length,flush=()=>{const t=timers;timers
 function el(id){const t={id,value:"",innerHTML:"",textContent:"",hidden:false,attrs:{},style:{setProperty(){}},offsetHeight:50,offsetWidth:100};
  return new Proxy(t,{get(t,k){if(k in t)return t[k];
   if(k==="setAttribute")return(n,v)=>t.attrs[n]=String(v);
-  if(k==="addEventListener")return(n,f)=>{if(n==="mouseover")over=f;if(n==="mouseout")out=f};
+  if(k==="addEventListener")return(n,f)=>{if(n==="mouseover")over=f;if(n==="mouseout")out=f;if(n==="click")(clicks[id]=clicks[id]||[]).push(f)};
   if(k==="querySelectorAll")return()=>[];
   if(k==="querySelector"||k==="closest")return()=>null;
   if(k==="getBoundingClientRect")return()=>({left:0,right:0,height:0,top:String(id).startsWith("t-")?gap:0});
@@ -32,6 +32,7 @@ const get=id=>els[id]||(els[id]=el(id));
 globalThis.document={title:"",body:el("body"),documentElement:el("html"),createElement:()=>tip=el("tip"),querySelector:get,
  getElementById:id=>/^[ct]-/.test(id)&&!get("cols").innerHTML.includes(`id="${id}"`)?null:get(id),addEventListener:(n,f)=>docOn[n]=f};
 globalThis.innerHeight=900;globalThis.innerWidth=1400;globalThis.addEventListener=(n,f)=>(winOn[n]=winOn[n]||[]).push(f);globalThis.matchMedia=()=>({matches:false});
+globalThis.scrollX=0;globalThis.scrollY=0;globalThis.scrollTo=(x,y)=>{scrollX=x;scrollY=y};let selected="";globalThis.getSelection=()=>selected;
 const search=q=>{get("q").value=q;get("q").oninput()};
 const go=v=>{log.length=0;docOn.click({target:{closest:()=>({dataset:{go:v}})}});return log[0]||null};
 """
@@ -699,6 +700,59 @@ console.log(JSON.stringify(h.split("<div data-ix=").slice(1).map(x=>({col:+x.mat
         self.assertEqual(len({(x["col"], x["row"]) for x in items}), len(items))
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_click_shows_a_change_with_its_backports(self):
+        """A click keeps the change and its backports, on one row even when no date fits all their versions; then everything is back."""
+        def rel(v, line, date, frm, tickets=()):
+            return dict(v=v, line=line, date=date, frm=frm, to=v, un=False, hf=False, snap=None, fk=None, n={}, tickets=list(tickets))
+
+        def change(title, date, v, also=()):
+            return dict(v=v, t="fix", k=[], ti=title, c=[title.replace(" ", "")], d=date, a=list(also), au=[], s=[title],
+                        dv={v: date, **{a: "2026-05-0%d" % i for i, a in enumerate(also, 1)}}, bp={v: list(also)} if also else {})
+
+        ported = dict(change("ported", "2026-01-04", "1.0.0", ["1.2.1", "1.3.0"]), ti="ported by the model", ti0="ported")
+        data = dict(meta={}, review=dict(versionMismatch=[]), sources=[], ai={},
+                    releases=[rel("1.0.0", "1.0.x", "2026-01-10", "0.9"), rel("1.0.1", "1.0.x", "2026-02-10", "1.0.0"),
+                              rel("1.1.0", "1.1.x", "2026-03-01", "1.0.0"), rel("1.2.0", "1.2.x", "2026-04-01", "1.1.0"),
+                              rel("1.2.1", "1.2.x", "2026-06-01", "1.2.0"), rel("1.3.0", "1.3.x", "2026-07-01", "1.2.0")],
+                    entries=[ported, change("lonely", "2026-01-05", "1.0.0"), change("else", "2026-02-20", "1.1.0"),
+                             change("remote passcode screen", "2026-05-20", "1.2.1"), change("remote passcode email", "2026-05-21", "1.2.1")])
+        html = re.sub(r"const D=.*;\n", lambda m: "const D=" + json.dumps(data) + ";\n", self.html, count=1)
+        r = self.run_page(r"""
+const page=()=>get("cols").innerHTML,box=()=>page().split("<div data-ix=").slice(1).map(x=>({ix:+x.match(/^"(\d+)"/)[1],
+ col:+x.match(/grid-column:(\d+)/)[1],row:+x.match(/grid-row:(\d+)/)[1],date:x.match(/class="idate">([^<]*)/)[1],
+ ti:[...x.matchAll(/class="tx">([^<]*)/g)].map(m=>m[1].toLowerCase())}));
+const click=(ti,{link,li}={})=>{const b=box().find(b=>b.ti.includes(ti)),kids=[0,1],it={dataset:{ix:String(b.ix)}};
+ kids.forEach((_,i)=>kids[i]={parentNode:{children:kids}});
+ clicks.cols.forEach(f=>f({target:{closest:s=>s===".it"?it:s==="a,button"?link||null:s===".mg li"&&li!==undefined?kids[li]:null}}))};
+const vers=()=>[...page().matchAll(/id="c-([^"]+)"/g)].map(m=>m[1]).sort(),lines=()=>[...page().matchAll(/id="h-([^"]+)"/g)].map(m=>m[1]);
+const all=page(),P="ported by the model",res={hidden:[get("all").hidden]};
+scrollY=700;click(P);res.ported={box:box(),vers:vers(),lines:lines(),ticks:/class="(tick|ruler|lstart)/.test(page())};res.hidden.push(get("all").hidden);
+get("ai").onclick();res.noAi=box().map(b=>b.ti[0]);get("ai").onclick();
+click(P);res.again=[page()===all,scrollY,get("all").hidden];
+click("lonely");res.lonely=[box().map(b=>b.ti[0]),vers()];docOn.keydown({key:"Escape"});res.esc=page()===all;
+click("lonely");get("all").onclick();res.button=page()===all;
+click("lonely",{link:{}});selected="some text";click("lonely");selected="";res.ignored=page()===all;
+click("remote passcode email");res.group=box().map(b=>b.ti);get("all").onclick();
+click("remote passcode email",{li:0});res.one=box().map(b=>b.ti);get("all").onclick();
+search("backport");const found=page();click(P);res.search=box().length;click(P);res.kept=page()===found;
+click(P);search("");res.typed=page()===all;
+click(P);go("1.1.0");res.version=page().includes('id="c-1.1.0"')&&get("all").hidden;
+console.log(JSON.stringify(res));""", html)
+        self.assertEqual(r["hidden"], [True, False])
+        self.assertEqual([(b["ti"], b["col"], b["date"].strip()) for b in sorted(r["ported"]["box"], key=lambda b: b["col"])],  # columns side by side, newest line first
+                         [(["ported by the model"], c, d) for c, d in ((2, "2026-05-02"), (3, "2026-05-01"), (4, "2026-01-04"))])
+        self.assertEqual(len({b["row"] for b in r["ported"]["box"]}), 1)
+        self.assertEqual((r["ported"]["vers"], r["ported"]["lines"]), (["1.0.0", "1.2.1", "1.3.0"], ["1.3.x", "1.2.x", "1.0.x"]))
+        self.assertFalse(r["ported"]["ticks"])  # no date scale: the boxes are not at their dates
+        self.assertEqual(r["noAi"], ["ported"] * 3)  # the AI labels switch keeps the change shown
+        self.assertEqual(r["again"], [True, 700, True])
+        self.assertEqual(r["lonely"], [["lonely"], ["1.0.0"]])
+        self.assertEqual((r["esc"], r["button"], r["ignored"]), (True, True, True))
+        self.assertEqual(r["group"], [["remote passcode email", "remote passcode screen"]])
+        self.assertEqual(r["one"], [["remote passcode email"]])
+        self.assertEqual((r["search"], r["kept"], r["typed"], r["version"]), (3, True, True, True))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_search_finds_every_commit(self):
         """hit(x,q) finds each commit by its full subject and its hash, also under a ticket."""
         data = re.search(r"const D=.*\n", self.html).group(0)
@@ -809,6 +863,76 @@ class FirstReleaseRangeTest(unittest.TestCase):
         raw, doc = self.run_steps(firstFrom="1.0.0-ALPHA1")
         self.assertEqual(self.subjects(raw, "1.0.0"), ["feat: first release feature", "feat: initial project setup"])
         self.assertNotIn("firstFrom", doc["meta"])
+
+
+class ComponentTagTest(unittest.TestCase):
+    """TAG-07..11: a tag off every branch whose pom is at another version's snapshot is no release; every other tag is."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp()
+        cls.addClassCleanup(shutil.rmtree, cls.dir, ignore_errors=True)
+        repo = os.path.join(cls.dir, "repo")
+        os.mkdir(repo)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Ann Lee",
+                   GIT_AUTHOR_EMAIL="a@x.io", GIT_COMMITTER_NAME="Ann Lee", GIT_COMMITTER_EMAIL="a@x.io")
+        git = lambda *a: subprocess.run(["git", "-C", repo, *a], env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+        def commit(subject, version, tag=None, more=""):
+            with open(os.path.join(repo, "pom.xml"), "w") as f:
+                f.write(f'<project xmlns="http://maven.apache.org/POM/4.0.0"><version>{version}</version>{more}</project>')
+            with open(os.path.join(repo, "log"), "a") as f:
+                f.write(subject + "\n")
+            git("add", "-A"); git("commit", "-q", "-m", subject)
+            if tag: git("tag", tag)
+
+        git("init", "-q", "-b", "develop")
+        commit("feat: first release feature", "1.0.0", "1.0.0")
+        git("checkout", "-q", "-b", "support/1.0.x")
+        commit("fix: tagged after the version moved on", "1.0.2-SNAPSHOT", "1.0.1")
+        commit("fix: PTX-2 pending work", "1.0.2-SNAPSHOT")
+        git("checkout", "-q", "--detach")
+        commit("Secured gateway 1.0.3", "1.0.2-SNAPSHOT", "1.0.3")
+        revision = "<properties><revision>1.0.2-SNAPSHOT</revision></properties>"
+        commit("Secured gateway 1.0.4", "${revision}", "1.0.4", revision)
+        git("checkout", "-q", "--detach", "develop")
+        commit("feat: tagged on its own snapshot", "1.1.0-SNAPSHOT", "1.1.0")
+        commit("fix: release with a snapshot dependency", "1.1.1", "1.1.1",
+               "<dependencies><dependency><version>9.9.9-SNAPSHOT</version></dependency></dependencies>")
+        git("checkout", "-q", "develop")
+        commit("feat: next feature", "1.2.0-SNAPSHOT")
+
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg.update(repo=repo)
+        cfg["dedup"]["ticketPatterns"] = [PATTERN]
+        cfg["versions"] = dict(tagGlob="1.*", tagRegex=r"1\.\d+\.\d+", closedLines={},
+                               supportBranches=[dict(line="1.0", branch="support/1.0.x")],
+                               develop={"version": "1.2.0 (unreleased)", "line": "1.2.x", "from": "1.0.0", "ref": "develop"})
+        with open(os.path.join(cls.dir, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        cls.logs = ""
+        for step in ("fetch", "process"):
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "src", step + ".py")], capture_output=True, text=True, encoding="utf-8",
+                               env=dict(env, CHANGELOG_CONFIG=os.path.join(cls.dir, "config.json"), PYTHONIOENCODING="utf-8"))
+            if r.returncode:
+                raise AssertionError(f"{step}: {r.stdout}{r.stderr}")
+            cls.logs += r.stdout
+        load = lambda name: json.load(open(os.path.join(cls.dir, "out", name), encoding="utf-8"))
+        cls.raw, cls.doc = load("raw-data.json"), load("changes.json")
+
+    def test_only_component_tags_are_skipped(self):
+        self.assertEqual(self.raw["tags"], ["1.0.0", "1.0.1", "1.1.0", "1.1.1"])
+        for t in ("1.0.3", "1.0.4"):
+            self.assertIn(f"WARNING: tag {t} is not listed as a release: its pom.xml is at 1.0.2-SNAPSHOT", self.logs)
+        self.assertEqual(self.logs.count("is not listed as a release"), 2)
+
+    def test_the_pending_work_stays_on_the_snapshot(self):
+        r = next(r for r in self.doc["releases"] if r["v"] == "1.0.x (unreleased)")
+        self.assertEqual((r["frm"], r["snap"]), ("1.0.1", "1.0.2-SNAPSHOT"))
+        pending = next(e for e in self.doc["entries"] if e["k"] == ["PTX-2"])
+        self.assertEqual((pending["v"], pending["tg"]), ("1.0.x (unreleased)", []))
+        self.assertFalse([e["ti"] for e in self.doc["entries"] if "Secured gateway" in e["ti"]])
+
 
 class SquashAndBranchSubjectsTest(unittest.TestCase):
     """SQ-01..03: a squash commit named like a merge that names a ticket is kept, titled and typed from the first line

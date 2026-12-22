@@ -69,11 +69,13 @@ changes = Changes(TICKET, DD["subjectMinWords"], DD["subjectMaxDays"],
 # develop is listed there, only the rest in its own column
 order = sorted(range(len(ranges)), key=lambda i: (ranges[i]["unreleased"], ranges[i].get("env", False), ranges[i]["date"], vkey(ranges[i]["version"].split(" ")[0].replace("x", "999"))))
 stats, excluded = {}, {}  # excluded: pattern -> {sha: subject}
+scanned = set()  # every distinct commit of the ranges (ranges overlap: a commit is often in several), for the page's noise figure
 for i in order:
     r = ranges[i]
     n_new = n_dup = n_excl = 0
     for h in RAW["rangeCommits"][r["version"]]:
         c = COMMITS[h]
+        scanned.add(h)
         pat = excluded_by(c["s"])
         if pat:
             excluded.setdefault(pat, {})[h] = c["s"]
@@ -229,7 +231,8 @@ dups = {k: v for k, v in own.items() if v > 1}
 
 data = dict(meta=dict(title=CFG.get("title") or "Changelog", gitlabUrl=CFG["gitlabUrl"], tracker=TRK.get("name") or "",
                       topics=CFG.get("topics") or {}, closedLines=VC["closedLines"], ticketPatterns=DD.get("ticketPatterns") or [],
-                      excludePatterns=DD.get("excludePatterns") or []),
+                      excludePatterns=DD.get("excludePatterns") or [],
+                      commits=dict(scanned=len(scanned), excluded=len({h for hits in excluded.values() for h in hits}))),
             releases=rel, entries=entries,
             review=dict(trackerOnly=only_cu, versionMismatch=mism, duplicateTickets=dups, invalidAuthors=invalid_authors), sources=c["sources"])
 update_doc(CFG, drop=("ai",), **data)

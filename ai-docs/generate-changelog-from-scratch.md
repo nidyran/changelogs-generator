@@ -26,7 +26,7 @@ paths in it are relative to the config file's folder) and set:
 | `repo`, `gitlabUrl` | local clone, GitLab project URL |
 | `tracker.name`, `tracker.taskUrl`, `tracker.exemptPrefixes` | the tracker link (`{id}` in the URL); listed prefixes get no link |
 | `topics` | `{name: regex}` grouping each release's changes (case-insensitive, first match wins, else Other) |
-| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release range is the whole history up to the first tag) |
+| `versions.tagGlob`, `versions.tagRegex` | which tags are releases (the first release range is the whole history up to the first tag). A component tag is skipped with a warning: a tag off every support branch and develop whose `pom.xml` is at another version's snapshot (`test-scenarios/release-tags.md`) |
 | `versions.supportBranches` | `[{line, branch}]` for each maintained line |
 | `versions.environments` | optional `[{version, line, from, ref}]`: a test-environment branch (e.g. `release/qa`), shown as an unreleased column of its own, never a backport source or target |
 | `versions.develop` | unreleased develop version: label, line, base tag (`from`), ref |
@@ -135,7 +135,7 @@ Reads `paths.changes` without changing it and builds the page data from the `pro
 
 `out/changelog.html`
 
-Hovering a change shows its card: ticket links, commits, the authors of the ticket's commits (or of the commit, for a ticketless change; at most 6 names, then `+N`) and the AI description. `AI labels` shows or hides all AI text. Clicking a version number or tag goes to the top of that version.
+Clicking a change shows it alone with its backports, side by side on one row; a second click, `Show all changes` or Esc brings the others back. Hovering a change shows its card: ticket links, commits, the authors of the ticket's commits (or of the commit, for a ticketless change; at most 6 names, then `+N`) and the AI description. `AI labels` shows or hides all AI text. Clicking a version number or tag goes to the top of that version.
 
 ## Shortcuts and updates
 

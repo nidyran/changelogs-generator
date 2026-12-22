@@ -118,7 +118,7 @@
     "baseUrl": "${LLM_BASE_URL:-localhost:8080/v1}",
     "model": "auto",
     "apiKeyEnv": "LLM_API_KEY",
-    "temperature": 0.2,
+    "temperature": 0.4,
     "maxTokens": 2048,
     "reasoningEffort": "none",
     "delaySeconds": 3,

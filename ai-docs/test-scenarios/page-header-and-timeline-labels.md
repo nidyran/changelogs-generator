@@ -17,3 +17,4 @@ the marker's tooltip still names the version (`fitLabels()` / `declutter()`, rer
 | LBL-03 | Snapshot labels at the right end (`4.5.0-SNAPSHOT`, `4.3.13-SNAPSHOT`) | Open the page | Labels are fully inside the timeline box, not cut at the right edge |
 | LBL-04 | Same | Resize the window narrower and wider | Labels are fitted again: hidden or shown to match the new width, never overlapping |
 | LBL-05 | Search text that dims some markers | Type in the search box | Lanes redraw; labels are fitted again |
+| LBL-06 | A line tagged on its branch tip's date: the snapshot ring sits on the new tag (`4.4.3` and `4.4.4-SNAPSHOT` on 2026-12-07, `4.4.2` label just left of the end) | Open the page | `4.4.4-SNAPSHOT` label shown (pulled inside the right edge), `4.4.2` label hidden: `fitLabels` places labels newest first (date order), not by left edge; unit test `test_timeline_newest_label_wins` |

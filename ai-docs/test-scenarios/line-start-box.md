@@ -8,7 +8,7 @@ release's `frm` and `fk` from `process`), placed in the last grid row by `render
 
 | ID | Preconditions | Steps | Expected Result |
 |---|---|---|---|
-| LST-01 | Line `4.4.x`, oldest release `4.4.0` with `fk.behind > 0` (4.3.12 has commits not in it) | Open the page, scroll to the bottom of the columns | The `4.4.x` column ends with `LINE STARTS HERE` / `4.4.x forked at 55d2c07 (2026-05-15) from the history of 4.3.12`; `4.3.12` is a link |
+| LST-01 | Line `4.4.x`, oldest release `4.4.0` with `fk.behind > 0` (4.3.12 has commits not in it) | Open the page, scroll to the bottom of the columns | The `4.4.x` column ends with `LINE STARTS HERE` / `4.4.x forked at 55d2c07 (2026-05-15) from the 4.3.x line`; `4.3.x` is a link to 4.3.12 |
 | LST-02 | Line whose oldest release has `fk.behind = 0` (`4.1.x` from `4.0.3`) | Same | `4.1.x started from 4.0.3 (2023-07-12)` |
 | LST-03 | A line with no tag yet (`4.5.x` develop, `qa` environment) | Same | The box is taken from its unreleased range: `from` is the base (`4.4.2`, `1.3.2`) |
 | LST-04 | Line without lineage data (old data file) but with `frm` | Same | `<line> started from <frm>`, no date; the tooltip reads `Starts from <frm>` |

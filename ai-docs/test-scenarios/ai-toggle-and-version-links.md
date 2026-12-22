@@ -18,7 +18,7 @@ A click on a version number or tag goes to the top of that version: its topmost 
 | NAV-01 | A version with changes | Click its timeline marker, or the version number or git tag (range when unreleased) on its card | The page scrolls to the top of that version, below the sticky headers, and the version is highlighted |
 | NAV-02 | The topmost change is at most half a window below the top of the version's card | Same | The card header is at the top, with that change below it |
 | NAV-03 | The topmost change is further down | Same | That change is at the top |
-| NAV-04 | Version named in `Started from` / `on the history of`, or in the hover card (`Also in`, `Shipped in`) | Click it | As NAV-01; a version that is not on the page is plain text |
+| NAV-04 | Version named in `Started from`, or line / version named in `Forked from`, or in the hover card (`Also in`, `Shipped in`) | Click it | As NAV-01; a version that is not on the page is plain text |
 | NAV-05 | `Hotfix tags` off | In a hover card or `Started from`, click a hotfix version | `Hotfix tags` turns on, then as NAV-01 |
 | NAV-06 | A search that hides the version | Click its dimmed marker | The search is cleared, then as NAV-01 |
 | NAV-07 | A search that shows only some changes of the version | Click the version | Goes to the topmost change that matches; the search is kept |
