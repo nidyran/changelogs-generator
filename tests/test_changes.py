@@ -534,6 +534,64 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(all("tg" in e for e in self.doc["entries"]))
         self.assertIn("release tags: ", self.logs)
 
+    def test_histories_of_changes(self):
+        """CMP-01: each change knows every release and branch whose history holds one of its commits, unreleased ones included."""
+        names = [r["v"] for r in self.doc["releases"]]
+        data = json.loads(re.search(r"const D=(.*);\n", self.html).group(1))
+        self.assertNotIn('"h":', self.html)
+        got = {e.get("ti0", e["ti"]): sorted([names[i] for i in data["meta"]["headSets"][s]] for s in e["hs"]) for e in data["entries"]}
+        one = lambda text: next(v for k, v in got.items() if text in k)
+        self.assertEqual(one("only on qa"), [[QA]])
+        self.assertEqual(one("merged forward later"), [["1.0.x (unreleased)"]])
+        self.assertEqual(one("shared by a merge"), [["1.0.x (unreleased)", DEV, QA]])
+        self.assertEqual(one("typo"), [["1.0.1", "1.0.x (unreleased)"], [DEV, QA]])  # cherry-picked: two commits
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_compare_versions(self):
+        """CMP-02..07: Compare asks for the other version, shows what only one of the two histories has, and copies it."""
+        r = self.run_page(r"""
+const V="1.0.x (unreleased)",written=[],box=get("cols"),dlg=get("cmp"),names=l=>l.map(x=>(x.ids.map(t=>t.id).join()||x.ti)+(x.part?" partly in "+x.part:"")).sort();
+Object.defineProperty(globalThis,"navigator",{value:{clipboard:{writeText:t=>{written.push(t);return Promise.resolve()}}},configurable:true});
+dlg.showModal=()=>dlg.shown=true;dlg.close=()=>dlg.shown=false;
+const sides=(a,b)=>{const c=compare(a,b);return Object.fromEntries(Object.entries(c).map(([k,l])=>[k,names(l)]))};
+const res={buttons:[...box.innerHTML.matchAll(/data-cmp="([^"]*)"/g)].map(m=>m[1]).sort(),dev:sides("DEV",V),back:sides(V,"DEV"),tag:sides(V,"1.0.1"),self:sides("DEV","DEV")};
+clicks.cols.forEach(f=>f({target:{closest:s=>s==="button[data-cmp]"?{dataset:{cmp:"DEV"}}:null}}));
+res.asked=[dlg.shown,get("cmt").textContent,get("cmc").hidden,get("cmo").value];res.options=[...get("cmo").innerHTML.matchAll(/<option value="([^"]*)"/g)].map(m=>m[1]);
+get("cmo").value=V;get("cmo").onchange();res.html=get("cmr").innerHTML;res.copy=get("cmc").hidden;get("cmc").onclick();res.md=written[0];
+res.since=compareHtml(compare("QA","1.0.1"),"QA","1.0.1");
+clicks.cmp.forEach(f=>f({target:{closest:s=>s==="[data-go]"?{}:null}}));res.closed=dlg.shown;
+console.log(JSON.stringify(res));""".replace("DEV", DEV).replace('"QA"', json.dumps(QA)))
+        self.assertEqual(r["buttons"], sorted(["1.0.1", "1.0.x (unreleased)", DEV, QA]))
+        # PTX-1: 1.0.x has its first commit, not the follow-up; PTX-2, the login redirect and "typo" were ported (other commits)
+        dev = {"a": ["PTX-1 partly in 1.0.2-SNAPSHOT", "Build Pipeline: ticketless title by the model", "develop only"],
+               "b": ["merged forward later"], "ported": ["PTX-2", "redirect failed logins to their front", "typo"],
+               "same": ["shared by a merge on both lines", "start"]}
+        self.assertEqual(r["dev"], {k: sorted(v) for k, v in dev.items()})
+        self.assertEqual(r["back"], {**r["dev"], "a": r["dev"]["b"], "b": r["dev"]["a"]})
+        self.assertEqual((r["tag"]["a"], r["tag"]["b"]), (["merged forward later", "shared by a merge on both lines"], []))
+        self.assertEqual((r["self"]["a"], r["self"]["b"], r["self"]["ported"]), ([], [], []))
+        self.assertEqual(r["asked"], [True, "Compare 1.1.0-SNAPSHOT with", True, ""])
+        self.assertEqual(r["options"], ["", QA, "1.0.x (unreleased)", "1.0.1"])
+        self.assertFalse(r["copy"])
+        for text in ("In 1.1.0-SNAPSHOT, not in 1.0.2-SNAPSHOT (3)", "In 1.0.2-SNAPSHOT, not in 1.1.0-SNAPSHOT (1)",
+                     "In both, as different commits (ported) (3)", "partly in 1.0.2-SNAPSHOT", "5 in both"):
+            self.assertIn(text, r["html"])
+        self.assertTrue(r["md"].startswith("## 1.1.0-SNAPSHOT compared with 1.0.2-SNAPSHOT\n"), r["md"])
+        self.assertIn("- **Merged forward later** (no ticket, commit ", r["md"])
+        self.assertIn(f'since <button class="go" data-go="{DEV}"', r["since"])  # qa got it from develop: a link to that version
+        self.assertFalse(r["closed"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_no_compare_button_without_histories(self):
+        """CMP-09: page data from an older fetch has no snapshot histories: no button instead of a wrong comparison."""
+        data = json.loads(re.search(r"const D=(.*);\n", self.html).group(1))
+        del data["meta"]["headSets"]
+        for e in data["entries"]:
+            del e["hs"]
+        html = re.sub(r"const D=.*;\n", lambda m: "const D=" + json.dumps(data) + ";\n", self.html, count=1)
+        self.assertEqual(self.run_page('const h=get("cols").innerHTML;console.log(JSON.stringify([h.includes("data-cpv"),h.includes("data-cmp")]));', html),
+                         [True, False])
+
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_page_restores_release_tags(self):
         """TAG-04: the page data holds each distinct tag list once (meta.tagSets); the page script gives every change its list back."""

@@ -224,7 +224,7 @@ def vkey(v):
 
 
 def tag_masks(parents, tag_commits):
-    """Which release tags hold each commit in their history.
+    """Which release tags (or branch heads) hold each commit in their history.
     parents: output of `git rev-list --topo-order --parents <tag commits>` (one "sha parent..." line per commit);
     tag_commits: the commit of each tag, in tag order. -> {sha: bit mask}, bit i set when tag i contains the commit.
     --topo-order lists every commit before its parents, so one pass hands each commit's mask down to its parents."""

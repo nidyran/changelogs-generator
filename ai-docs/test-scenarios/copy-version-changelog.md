@@ -6,7 +6,7 @@ changes, Features, Fixes, Improvements, Chores, then any other type). Each chang
 tickets linked to the tracker (a ticketless change: `no ticket, commit <sha>` linked to GitLab), then the AI description
 and the component tags, when known. The changes are the ones the box lists (`changes(r)`), whatever the search box holds.
 With the AI labels off the copy has no descriptions or tags and uses the original titles, as the page does.
-Code: `versionMd()` and the `button[data-cpv]` click handler in `template/changelog.html`. Unit tests:
+Code: `versionMd()`, `changesMd()` and the `button[data-cpv]` click handler in `template/changelog.html`. Unit tests:
 `tests/test_version_md.py`.
 
 Example:

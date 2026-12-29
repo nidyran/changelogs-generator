@@ -158,6 +158,10 @@ TAG_LIST, IN_TAGS = RAW.get("tags"), RAW.get("inTags")
 if IN_TAGS is None:
     log(f"WARNING: {CFG['paths'].get('raw') or 'out/raw-data.json'} has no inTags (written by an older fetch): "
         "the changes get no release tag list; run fetch again")
+IN_HEADS = RAW.get("inHeads")  # the same for every release and unreleased branch: bit i = ranges[i], the order of "releases"
+if IN_HEADS is None:
+    log(f"WARNING: {CFG['paths'].get('raw') or 'out/raw-data.json'} has no inHeads (written by an older fetch): "
+        "the page has no Compare button; run fetch again")
 
 
 def tags_of(shas):
@@ -178,6 +182,7 @@ for e in changes.entries:
     if len(dv) > 1: x["dv"] = dv
     x["s"] = e["subjects"]  # every distinct commit subject: the page search matches them
     if IN_TAGS is not None: x["tg"] = tags_of(e["commits"])  # release tags that contain the change; [] = not released yet
+    if IN_HEADS is not None: x["h"] = list(OrderedDict.fromkeys(IN_HEADS[h] for h in e["commits"]))  # distinct masks of its commits
     if e.get("backports"): x["bp"] = e["backports"]  # {version: [versions of newer lines it was ported from]}
     if DD.get("explain", True):  # the page's "Copy reasoning" button; dedup.explain false leaves it out (smaller page)
         x["why"] = [f"versions: {', '.join(f'{v} (line {line_of[v]})' for v in [e['version'], *e['also']])}", *e["why"]]

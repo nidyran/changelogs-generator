@@ -4,9 +4,14 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 
 
 def run(release, items, ai, gl="https://gl/x"):
+    return call("versionMd", release, items, ai, gl)
+
+
+def call(name, *args):
     html = open(TEMPLATE, encoding="utf-8").read()
-    src = re.search(r"function versionMd\(r,list,ai,gl\)\{[\s\S]*?\n return md\}", html).group(0)
-    js = src + f"\nprocess.stdout.write(versionMd({json.dumps(release)},{json.dumps(items)},{json.dumps(ai)},{json.dumps(gl)}));"
+    src = "\n".join(re.search(p, html).group(0) for p in (r"const cap=.*", r"const HEAD=[\s\S]*?\nconst versionMd=.*",
+                                                          r"const both=[\s\S]*?(?=\nfunction compareHtml)"))
+    js = src + f"\nprocess.stdout.write({name}({','.join(map(json.dumps, args))}));"
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         raise AssertionError(r.stderr)
@@ -70,6 +75,35 @@ class VersionMarkdownTest(unittest.TestCase):
         html = open(TEMPLATE, encoding="utf-8").read()
         self.assertIn('<button class="cpv" data-cpv="${esc(r.v)}"', html)
         self.assertIn("versionMd(r,CH[r.v]||(CH[r.v]=changes(r)),AI,GL)", html)
+
+    def test_comparison(self):
+        """CMP-08: both directions, each by type; a change the other version has in part says so; ported ones are only counted."""
+        fix = {"ti": "fix x", "t": "fix", "ids": [{"id": "A-1", "u": "u1"}], "es": [], "part": "4.4.4-SNAPSHOT"}
+        chore = {"ti": "bump deps", "t": "chore", "ids": [], "es": [{"c": ["abcdef1234"]}]}
+        md = call("compareMd", {"a": [chore, fix], "b": [], "ported": [fix], "same": [fix, chore]}, "4.5.0-SNAPSHOT", "4.4.4-SNAPSHOT",
+                  {"A-1": {"desc": "X works.", "tags": ["api"]}}, "")
+        self.assertEqual(md, "\n".join([
+            "## 4.5.0-SNAPSHOT compared with 4.4.4-SNAPSHOT",
+            "",
+            "Full git histories: 2 changes only in 4.5.0-SNAPSHOT, 0 only in 4.4.4-SNAPSHOT, 3 in both, 1 of them as different commits (ported).",
+            "",
+            "### In 4.5.0-SNAPSHOT, not in 4.4.4-SNAPSHOT (2)",
+            "",
+            "#### Fixes",
+            "",
+            "- **Fix x** ([A-1](u1); partly in 4.4.4-SNAPSHOT)",
+            "  X works.",
+            "  Tags: `api`",
+            "",
+            "#### Chores",
+            "",
+            "- **Bump deps** (no ticket, commit abcdef12)",
+            "",
+            "### In 4.4.4-SNAPSHOT, not in 4.5.0-SNAPSHOT (0)",
+            "",
+            "No changes.",
+            "",
+        ]))
 
 
 if __name__ == "__main__":

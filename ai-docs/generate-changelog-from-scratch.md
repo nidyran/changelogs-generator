@@ -48,8 +48,9 @@ python changelog.py --config <cfg> fetch
 The only step that reads git. It writes `paths.raw` (`out/raw-data.json`), rewritten whole:
 `ranges` (each with `snap`, the snapshot label of an unreleased range, and `fk`, its lineage), `rangeCommits` (version -> shas, newest first),
 `commits` (sha -> day, author time, author name and email with `.mailmap` applied, subject, body), `reach` (per line, the range shas
-reachable from it), `tags` (the release tags in version order) and `inTags` (sha -> hex bit mask of the tags whose history holds it,
-from one `rev-list --topo-order --parents` walk; see `test-scenarios/release-tags.md`). Every non-merge commit is kept; `dedup.excludePatterns` are applied by `process`, so changing them needs no new fetch
+reachable from it), `tags` (the release tags in version order), `inTags` (sha -> hex bit mask of the tags whose history holds it,
+from one `rev-list --topo-order --parents` walk; see `test-scenarios/release-tags.md`) and `inHeads` (the same for every range's head,
+unreleased branches included, bit i = `ranges[i]`; see `test-scenarios/compare-versions.md`). Every non-merge commit is kept; `dedup.excludePatterns` are applied by `process`, so changing them needs no new fetch
 (only the commit counts in `fk` leave out the commits they match when `fetch` runs).
 
 - **Ranges, not the whole history**: each release tag from the previous tag (all tags sorted by version; the first starts at the root commit); each support branch from the last tag of its line to the branch (unreleased); develop from `versions.develop.from` to `versions.develop.ref` (unreleased); environment branches likewise; merge commits are excluded (`--no-merges`)

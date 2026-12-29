@@ -10,6 +10,7 @@ paths.raw holds:
   reach         line -> the range shas reachable from that line's tags and branch (tells a ported commit from an inherited one)
   tags          the release tags, in version order
   inTags        sha -> hex bit mask of the release tags whose history holds that range commit (bit i = tags[i]); absent = none
+  inHeads       the same for every range's head, unreleased branches included (bit i = ranges[i]): the page compares full histories
 Every non-merge commit is kept: dedup.excludePatterns are applied by process, so changing them needs no new fetch
 (except for the lineage counts in fk, which leave out the commits they match when fetch runs).
 Ticket titles go to paths.trackerCache (tracker.py), for the tickets named by the subjects of the commits process keeps.
@@ -127,14 +128,16 @@ for n, r in enumerate(ranges, 1):
 lines = sorted({r["line"] for r in ranges})
 reach = {l: sorted(set(git("rev-list", *sorted({r["to"] for r in ranges if r["line"] == l})).split()) & commits.keys()) for l in lines}
 
-# release tags holding each range commit: the whole graph in one rev-list, not one call per tag (44 tags took 77 s)
+# releases and branches holding each range commit: the whole graph in one rev-list, not one call per tag (44 tags took 77 s).
+# The ranges start with the tags, in the same order, so the low bits of a mask are the tags
 t0 = time.monotonic()
-tag_commits = git("rev-parse", *[t + "^{commit}" for t in tags]).split() if tags else []
-masks = tag_masks(git("rev-list", "--topo-order", "--parents", *tag_commits), tag_commits) if tags else {}
-in_tags = {h: format(masks[h], "x") for h in commits if masks.get(h)}
+heads = git("rev-parse", *[r["to"] + "^{commit}" for r in ranges]).split()
+masks = tag_masks(git("rev-list", "--topo-order", "--parents", *heads), heads)
+in_heads = {h: format(masks[h], "x") for h in commits}
+in_tags = {h: format(m, "x") for h in commits if (m := masks[h] & (1 << len(tags)) - 1)}
 log(f"release tags: {len(in_tags)}/{len(commits)} commits are in at least one tag ({time.monotonic() - t0:.1f}s)")
 
-save(path(CFG, "raw"), dict(ranges=ranges, rangeCommits=range_commits, commits=commits, reach=reach, tags=tags, inTags=in_tags))
+save(path(CFG, "raw"), dict(ranges=ranges, rangeCommits=range_commits, commits=commits, reach=reach, tags=tags, inTags=in_tags, inHeads=in_heads))
 log(f"wrote {os.path.relpath(path(CFG, 'raw'))}: {len(ranges)} ranges, {len(commits)} commits, {len(lines)} lines")
 
 ids = [t for c in commits.values() if not excluded_by(c["s"]) for t in TICKET.findall(c["s"])]

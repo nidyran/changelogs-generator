@@ -76,6 +76,7 @@ svg.forks g:hover path{opacity:1;stroke-width:3}
 .vh{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;margin-bottom:6px}
 .vh .ver{font-size:15px}
 .cpv{margin-left:auto;font:inherit;font-size:11px;border:1px solid var(--line);background:none;color:var(--mut);border-radius:5px;padding:0 6px;cursor:pointer}.cpv:hover{color:var(--fg);border-color:var(--acc)}
+.cpv+.cpv{margin-left:0}
 .foot{color:var(--mut);font-size:11px;margin-top:6px}
 .lin{color:var(--mut);font-size:12px;margin:4px 0 2px;line-height:1.45}
 .lin.note{margin-top:0;font-style:italic}
@@ -118,6 +119,13 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 .lstart{align-self:start;margin:0 0 18px 22px;padding:8px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--mut);font-size:12px;line-height:1.45}
 .lstart .lsl{display:block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--acc)}
 .lstart b{color:var(--acc);font-weight:600}.lstart code{font-family:ui-monospace,Consolas,monospace;font-size:11px}
+#cmp{width:min(960px,94vw);max-height:90vh;padding:0;border:1px solid var(--acc);border-radius:10px;background:var(--card);color:var(--fg)}#cmp::backdrop{background:rgba(0,0,0,.5)}
+.cmh{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line);font-weight:700}
+.cmh select{font:inherit;font-weight:400;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+#cmc{margin-left:auto}#cmx{margin-left:0}#cmc[hidden]+#cmx{margin-left:auto}
+#cmr{padding:4px 16px 16px;font-size:13px;overflow-wrap:anywhere}#cmr summary{cursor:pointer;font-weight:700;font-size:15px;margin-top:14px}
+#cmr li{display:block;padding:4px 0 4px 16px}#cmr .dot{margin-left:-16px;margin-right:8px}#cmr .bt a,#cmr .tx{color:var(--fg);font-weight:600;text-decoration:none;margin-right:6px}#cmr .bt a:hover{color:var(--acc)}
+#cmr .date,#cmr .tg{font-size:11px}#cmr .go{color:var(--acc)}.cmd{color:var(--mut);line-height:1.45}
 .rail.closed::before{content:"";display:block;width:14px;margin-left:-8px;border-top:3px solid var(--fix)}
 </style>
 </head>
@@ -138,6 +146,10 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
   <div class="colwrap"><div class="cols" id="cols"></div></div>
   <details id="review"><summary>Review: items that could not be reconciled</summary><div id="rv"></div></details>
 </main>
+<dialog id="cmp" aria-labelledby="cmt" closedby="any">
+  <div class="cmh"><label id="cmt" for="cmo"></label><select id="cmo"></select><button class="chip" id="cmc" hidden>Copy as changelog</button><button class="chip" id="cmx">Close</button></div>
+  <div id="cmr" aria-live="polite"></div>
+</dialog>
 <script>
 {
 const D=/*DATA*/null;
@@ -407,7 +419,7 @@ function render(){clearTimeout(qT);ITEMS.length=0;let q=document.getElementById(
   h+=`<div class="vc frame${r.un?" un":""}${r.hf?" hf":""}${sel.v===r.v?" sel":""}" id="c-${esc(r.v)}" style="grid-column:${p.col};grid-row:${p.row}/${nx.length?Math.min(...nx):N}"></div>`;
   const badge=r.un?`<span class="badge" style="color:var(--un)">unreleased</span>`:r.hf?`<span class="badge" style="color:var(--mut)">hotfix</span>`:"";
   const tag=r.un?`${esc(r.frm)}..${esc(r.to)}`:esc(r.v),n=(byV[r.v]||[]).length;
-  h+=`<div class="vc body" style="grid-column:${p.col};grid-row:${p.row}"><div class="vh"><button class="go ver" data-go="${esc(r.v)}" title="Go to the top of this version">${esc(r.un?r.snap:r.v)}</button><button class="go gt" data-go="${esc(r.v)}" title="git ${r.un?"range":"tag"}: go to the top of this version">${tag}</button><span class="date">${r.un?"last commit ":""}${esc(r.date)}</span>${badge}<button class="cpv" data-cpv="${esc(r.v)}" title="Copy the changes of ${esc(r.un?r.snap:r.v)} as Markdown: tickets with their links, AI descriptions and component tags">Copy changelog</button></div>${lineage(r)}<div class="foot">${r.tickets.length} tickets · ${n} changes in git${c.list.length?"":" · no changes"}</div></div>`}
+  h+=`<div class="vc body" style="grid-column:${p.col};grid-row:${p.row}"><div class="vh"><button class="go ver" data-go="${esc(r.v)}" title="Go to the top of this version">${esc(r.un?r.snap:r.v)}</button><button class="go gt" data-go="${esc(r.v)}" title="git ${r.un?"range":"tag"}: go to the top of this version">${tag}</button><span class="date">${r.un?"last commit ":""}${esc(r.date)}</span>${badge}<button class="cpv" data-cpv="${esc(r.v)}" title="Copy the changes of ${esc(r.un?r.snap:r.v)} as Markdown: tickets with their links, AI descriptions and component tags">Copy changelog</button>${HS.length?`<button class="cpv" data-cmp="${esc(r.v)}" title="Compare the full history of ${esc(vName(r.v))} with another version">Compare</button>`:""}</div>${lineage(r)}<div class="foot">${r.tickets.length} tickets · ${n} changes in git${c.list.length?"":" · no changes"}</div></div>`}
  const top={};for(const p of P)if(!p.head&&!(top[p.c.r.v]?.row<=p.row))top[p.c.r.v]=p;
  const drawn=new Set();
  for(const p of P){if(p.head)continue;const x=p.x,d=real(p);
@@ -467,27 +479,73 @@ aib.onclick=()=>{setAI(!on.ai);aib.setAttribute("aria-pressed",on.ai);tipEl.hidd
 const TAGS=(D.meta&&D.meta.tags)||[],tagHue=g=>{const i=TAGS.indexOf(g);return i<0?null:Math.round(i*360/TAGS.length)};
 const tagChip=g=>{const h=tagHue(g);return `<span class="tg"${h===null?"":` style="--h:${h}"`} title="Component, tagged by an LLM from the commit messages">${esc(g)}</span>`};
 const tagsOf=x=>[...new Set((x.merged||[x]).flatMap(m=>m.ids.length?m.ids.flatMap(t=>(AI[t.id]||{}).tags||[]):(m.es||[{c:[m.c]}]).flatMap(e=>(AI["commit:"+e.c[0]]||{}).tags||[])))];
-// "Copy changelog" on a version box: the version's changes as Markdown, grouped by type; each with its title, its tickets
-// linked to the tracker (a ticketless change: its commit, linked to GitLab), the AI description and the component tags
-// (ai: the AI results shown on the page, empty when the AI labels are off)
-function versionMd(r,list,ai,gl){
- const HEAD={breaking:"Breaking changes",feature:"Features",fix:"Fixes",improvement:"Improvements",chore:"Chores"};
- const type=x=>x.t||"other",order=[...Object.keys(HEAD),...new Set(list.map(type).filter(t=>!HEAD[t]))];
- const keys=x=>x.ids.length?x.ids.map(t=>t.id):(x.es||[{c:[x.c]}]).map(e=>"commit:"+e.c[0]);
- const one=s=>String(s||"").replace(/\s*\n\s*/g," ").trim(),up=s=>s.charAt(0).toUpperCase()+s.slice(1);
- let md=`## ${r.un?r.snap||r.v:r.v} (${r.un?"unreleased, last commit ":""}${r.date})\n`;
- if(!list.length)md+="\nNo changes.\n";
- for(const t of order){const xs=list.filter(x=>type(x)===t);if(!xs.length)continue;
-  md+=`\n### ${HEAD[t]||up(t)}\n\n`;
-  for(const x of xs){const ks=keys(x);
+// changes as Markdown, grouped by type; each with its title, its tickets linked to the tracker (a ticketless change: its commit,
+// linked to GitLab), the AI description and the component tags
+// (ai: the AI results shown on the page, empty when the AI labels are off; h: the heading level of a type)
+const HEAD={breaking:"Breaking changes",feature:"Features",fix:"Fixes",improvement:"Improvements",chore:"Chores"};
+const oneLine=s=>String(s||"").replace(/\s*\n\s*/g," ").trim();
+const aiKeys=x=>x.ids.length?x.ids.map(t=>t.id):(x.es||[{c:[x.c]}]).map(e=>"commit:"+e.c[0]);
+const descsOf=(x,ai)=>[...new Set(aiKeys(x).map(k=>oneLine((ai[k]||{}).desc)).filter(Boolean))];
+function byType(list){const type=x=>x.t||"other",order=[...Object.keys(HEAD),...new Set(list.map(type).filter(t=>!HEAD[t]))];
+ return order.map(t=>[HEAD[t]||cap(t),list.filter(x=>type(x)===t)]).filter(([,xs])=>xs.length)}
+function changesMd(list,ai,gl,h){
+ let md=list.length?"":"\nNo changes.\n";
+ for(const [head,xs] of byType(list)){
+  md+=`\n${h} ${head}\n\n`;
+  for(const x of xs){
    const refs=x.ids.length?x.ids.map(i=>i.u?`[${i.id}](${i.u})`:i.id).join(", ")
     :"no ticket, commit "+(x.es||[{c:[x.c]}]).map(e=>gl?`[${e.c[0].slice(0,8)}](${gl}/-/commit/${e.c[0]})`:e.c[0].slice(0,8)).join(", ");
-   const descs=[...new Set(ks.map(k=>one((ai[k]||{}).desc)).filter(Boolean))],tags=[...new Set(ks.flatMap(k=>(ai[k]||{}).tags||[]))];
-   md+=`- **${up(one(x.ti))}** (${refs})\n`+descs.map(d=>`  ${d}\n`).join("")+(tags.length?`  Tags: ${tags.map(g=>"`"+g+"`").join(", ")}\n`:"")}}
+   const descs=descsOf(x,ai),tags=[...new Set(aiKeys(x).flatMap(k=>(ai[k]||{}).tags||[]))];
+   md+=`- **${cap(oneLine(x.ti))}** (${refs}${x.part?`; partly in ${x.part}`:""})\n`+descs.map(d=>`  ${d}\n`).join("")+(tags.length?`  Tags: ${tags.map(g=>"`"+g+"`").join(", ")}\n`:"")}}
  return md}
+// "Copy changelog" on a version box: the version's changes
+const versionMd=(r,list,ai,gl)=>`## ${r.un?r.snap||r.v:r.v} (${r.un?"unreleased, last commit ":""}${r.date})\n`+changesMd(list,ai,gl,"###");
+const copyMd=(b,label,md)=>navigator.clipboard.writeText(md).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent=label,1200)},
+ ()=>{b.textContent="Copy failed";setTimeout(()=>b.textContent=label,2000)});
 document.getElementById("cols").addEventListener("click",e=>{const b=e.target.closest("button[data-cpv]");if(!b)return;const r=relOf[b.dataset.cpv];if(!r)return;
- navigator.clipboard.writeText(versionMd(r,CH[r.v]||(CH[r.v]=changes(r)),AI,GL)).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent="Copy changelog",1200)},
-  ()=>{b.textContent="Copy failed";setTimeout(()=>b.textContent="Copy changelog",2000)})});
+ copyMd(b,"Copy changelog",versionMd(r,CH[r.v]||(CH[r.v]=changes(r)),AI,GL))});
+// "Compare" on a version box: its full git history against the one of another version. HS: the releases whose history holds a commit
+// (render.py meta.headSets, one set per distinct list; e.hs: those of a change's commits), as indexes in D.releases.
+// A version has a change (a ticket with all its commits, or a ticketless change) when its history holds one of the commits:
+//  a, b    only that version has it, or both do but only that one has more of its commits (part: the name of the other version)
+//  ported  both have it, each with commits the other does not have (cherry-picks)
+//  same    both have the same commits of it
+const HS=((D.meta||{}).headSets||[]).map(s=>new Set(s)),TROW={};for(const r of D.releases)for(const t of r.tickets)TROW[t.id]??=t;
+function compare(a,b){const [A,B]=[a,b].map(v=>D.releases.indexOf(relOf[v])),out={a:new Map(),b:new Map(),ported:new Map(),same:new Map()};
+ const add=(x,es)=>{const hs=[...new Set(es.flatMap(e=>e.hs||[]))].map(i=>HS[i]),inA=hs.filter(s=>s.has(A)),inB=hs.filter(s=>s.has(B));
+  if(!inA.length&&!inB.length)return;
+  const xa=inA.filter(s=>!s.has(B)),xb=inB.filter(s=>!s.has(A)),side=xa.length?xb.length?"ported":"a":xb.length?"b":"same";
+  const part=side==="a"&&inB.length?vName(b):side==="b"&&inA.length?vName(a):"";
+  // the lowest version that has it
+  const first=side==="a"||side==="b"?D.releases[Math.min(...(side==="a"?xa:xb).map(s=>Math.min(...s)))].v:"";
+  const ti=clean(x.ti)||x.ti,k=[x.id?"ticket":"commit",part,first,ti.toLowerCase()].join("|"),d=es.map(e=>e.d).sort()[0],m=out[side].get(k);
+  if(!m)out[side].set(k,{ti,t:x.t,ids:x.id?[x]:[],es:x.id?[]:es,d,part,first});
+  else{x.id?m.ids.push(x):m.es.push(...es);if(d<m.d)m.d=d}};
+ for(const id in TROW)add(TROW[id],EBT[id]||[]); // a ticket without git commits is in no history
+ for(const e of D.entries)if(!(e.k||[]).length)add(e,[e]);
+ return Object.fromEntries(Object.entries(out).map(([k,m])=>[k,[...m.values()].sort((p,q)=>p.d<q.d?1:p.d>q.d?-1:0)]))}
+const both=c=>`${c.ported.length+c.same.length} in both`+(c.ported.length?`, ${c.ported.length} of them as different commits (ported)`:"");
+function compareMd(c,A,B,ai,gl){const part=(xs,p,q)=>`\n### In ${p}, not in ${q} (${xs.length})\n`+changesMd(xs,ai,gl,"####");
+ return `## ${A} compared with ${B}\n\nFull git histories: ${c.a.length} changes only in ${A}, ${c.b.length} only in ${B}, ${both(c)}.\n`+part(c.a,A,B)+part(c.b,B,A)}
+function compareHtml(c,a,b){const A=vName(a),B=vName(b),sha=c=>GL?`<a class="tk" href="${esc(GL)}/-/commit/${esc(c)}" target="_blank" rel="noopener">${esc(c.slice(0,8))}</a>`:`<span class="tk">${esc(c.slice(0,8))}</span>`;
+ const li=(x,v)=>`<li>${dotOf(x)}<span class="bt">${txt(x)}</span>${x.ids.map(t=>t.u?`<a class="tk" href="${esc(t.u)}" target="_blank" rel="noopener">${esc(t.id)}</a>`:`<span class="tk">${esc(t.id)}</span>`).join("")}${x.es.map(e=>sha(e.c[0])).join("")}<span class="date">${esc(x.d)}${x.first&&x.first!==v?` · since ${vlink(x.first,vName(x.first))}`:""}</span>${x.part?`<span class="bpm" title="${esc(x.part+" has this change too, but not all its commits")}">partly in ${esc(x.part)}</span>`:""}${tagsOf(x).map(tagChip).join("")}${descsOf(x,AI).map(d=>`<div class="cmd">${esc(d)}</div>`).join("")}</li>`;
+ const part=(xs,title,v,open)=>`<details${open?" open":""}><summary>${esc(title)} (${xs.length})</summary>${xs.length?byType(xs).map(([h,l])=>`<h3>${esc(h)} (${l.length})</h3><ul class="mg">${l.map(x=>li(x,v)).join("")}</ul>`).join(""):`<p class="note">No changes.</p>`}</details>`;
+ return `<p class="note">Full git histories of both versions: ${both(c)}.</p>`+part(c.a,`In ${A}, not in ${B}`,a,true)+part(c.b,`In ${B}, not in ${A}`,b,true)
+  +(c.ported.length?part(c.ported,"In both, as different commits (ported)","",false):"")}
+const cmpEl=document.getElementById("cmp"),cmo=document.getElementById("cmo"),cmc=document.getElementById("cmc"),cmr=document.getElementById("cmr");
+let cmpV=null,cmpC=null; // the version of the clicked button, the comparison shown
+function openCompare(v){cmpV=v;cmpC=null;cmc.hidden=true;tipEl.hidden=true;
+ document.getElementById("cmt").textContent=`Compare ${vName(v)} with`;cmr.innerHTML=`<p class="note">Choose the other version: the full git histories are compared, not only the changes listed on the two version boxes.</p>`;
+ cmo.innerHTML=`<option value="">Choose a version…</option>`+LINES.map(l=>{const rs=D.releases.filter(r=>r.line===l&&r.v!==v).reverse();
+  return rs.length?`<optgroup label="${esc(l)}">${rs.map(r=>`<option value="${esc(r.v)}">${esc(vName(r.v)+(r.un?` (${r.to})`:""))}</option>`).join("")}</optgroup>`:""}).join("");
+ cmo.value="";cmpEl.showModal()}
+cmo.onchange=()=>{const o=cmo.value;cmc.hidden=!o;cmpC=o?compare(cmpV,o):null;cmr.innerHTML=o?compareHtml(cmpC,cmpV,o):""};
+cmc.onclick=()=>copyMd(cmc,"Copy as changelog",compareMd(cmpC,vName(cmpV),vName(cmo.value),AI,GL));
+document.getElementById("cmx").onclick=()=>cmpEl.close();
+document.getElementById("cols").addEventListener("click",e=>{const b=e.target.closest("button[data-cmp]");if(b)openCompare(b.dataset.cmp)});
+// a click on a version closes it (the version is then shown on the page); its keys are not the page's (Esc)
+cmpEl.addEventListener("click",e=>{if(e.target.closest("[data-go]"))cmpEl.close()});
+cmpEl.addEventListener("keydown",e=>e.stopPropagation());
 const COMMITS={};for(const e of D.entries)for(const k of e.k||[])(COMMITS[k]=COMMITS[k]||[]).push(...e.c);
 const AUT={},AUC={};for(const e of D.entries){const au=e.au||[];for(const k of e.k||[])(AUT[k]=AUT[k]||[]).push(...au);for(const c of e.c)AUC[c]=au}
 const authorsOf=m=>[...new Set(m.ids.length?m.ids.flatMap(t=>AUT[t.id]||[]):(m.es||[{c:[m.c]}]).flatMap(e=>AUC[e.c[0]]||[]))];

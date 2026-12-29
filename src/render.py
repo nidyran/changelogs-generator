@@ -68,6 +68,14 @@ for e in data["entries"]:
 if sets:
     data["meta"]["tagSets"] = [list(s) for s in sets]
     log(f"release tags: {len(sets)} distinct tag lists for {len(data['entries'])} changes")
+# full histories (process "h", the masks of a change's commits), for the page's Compare: meta.headSets holds each distinct mask once,
+# as the indexes of the releases whose history holds such a commit, and each change the indexes "hs" of its masks
+heads = {}
+for e in data["entries"]:
+    if "h" in e:
+        e["hs"] = [heads.setdefault(m, len(heads)) for m in e.pop("h")]
+if heads:
+    data["meta"]["headSets"] = [[i for i in range(len(data["releases"])) if int(m, 16) >> i & 1] for m in heads]
 k = data["meta"]["kpis"] = kpis(data, ai)
 pct = lambda a, b: f"{100 * a / b:.0f}%" if b else "n/a"
 log(f"KPIs: {k['tags']} release tags on {k['lines']} lines, {k['commits']} commits in {k['changes']} changes, {k['tickets']} tickets; "
