@@ -593,6 +593,41 @@ console.log(JSON.stringify(res));""".replace("DEV", DEV).replace('"QA"', json.du
                          [True, False])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_share_link(self):
+        """CPV-09..12: a copy offers a rentry.co link; only "Create link" sends the changelog, then opens the page in a new tab."""
+        r = self.run_page(r"""
+(async()=>{timers=[];const sent=[],tabs=[],copied=[],res={},wait=()=>new Promise(f=>setImmediate(f)),shown=()=>({text:get("shm").textContent,button:!get("shb").hidden,bar:!get("shr").hidden});
+Object.defineProperty(globalThis,"navigator",{value:{clipboard:{writeText:t=>{copied.push(t);return Promise.resolve()}}},configurable:true});
+globalThis.window={open:(u,t)=>{const w={u,t,opener:"page",location:{href:""},close(){w.closed=true}};tabs.push(w);return w}};
+let answer={status:"200",content:"OK",url:"https://rentry.co/ab<c",edit_code:"k3y"};
+globalThis.fetch=(u,o)=>{sent.push([u,o.method,Object.fromEntries(o.body)]);return answer instanceof Error?Promise.reject(answer):Promise.resolve({json:async()=>answer})};
+clicks.cols.forEach(f=>f({target:{closest:s=>s==="button[data-cpv]"?{dataset:{cpv:"1.0.1"},closest:()=>null}:null}}));await wait();
+res.offer=shown();res.before=[sent.length,tabs.length];get("shb").onclick();res.tabAtOnce=tabs.length;await wait();
+res.sent=sent[0];res.same=sent[0][2].text===copied[0];res.tab=tabs[0];res.done=shown();res.links=get("shl").innerHTML;
+const fail=async a=>{answer=a;offerLink({closest:()=>null},"## 1.0.1 (x)\n");get("shb").onclick();await wait();return {...shown(),closed:tabs.at(-1).closed,to:tabs.at(-1).location.href}};
+res.refused=await fail({status:"400",content:"Invalid data",errors:"This field is required."});res.offline=await fail(new Error("Failed to fetch"));
+res.odd=await fail({status:"200",url:"javascript:alert(1)"});res.kept=get("shl").innerHTML===res.links;
+const n=sent.length;offerLink({closest:()=>null},"## A compared with B\n"+"x".repeat(200000));res.long=shown();res.longSent=sent.length-n;
+get("shx").onclick();res.closed=get("shr").hidden;
+console.log(JSON.stringify(res))})();""")
+        self.assertRegex(r["offer"]["text"], r"^1\.0\.1 \([\d-]+\) copied\. Share it on rentry\.co\? Anyone with the link can read it\.$")
+        self.assertTrue(r["offer"]["button"] and r["offer"]["bar"])
+        self.assertEqual(r["before"], [0, 0])  # a copy alone sends nothing
+        self.assertEqual(r["tabAtOnce"], 1)    # before the answer, or the browser blocks the tab
+        self.assertEqual(r["sent"][:2], ["https://rentry.co/api/new", "POST"])
+        self.assertEqual(r["sent"][2]["metadata"], "OPTION_DISABLE_SEARCH_ENGINE = true")
+        self.assertTrue(r["same"])
+        self.assertEqual((r["tab"]["location"]["href"], r["tab"]["opener"]), ("https://rentry.co/ab<c", None))
+        self.assertEqual((r["done"]["button"], r["done"]["bar"]), (False, True))
+        self.assertIn('href="https://rentry.co/ab&lt;c"', r["links"])
+        self.assertIn("edit code <code>k3y</code>", r["links"])
+        for key, why in (("refused", "This field is required."), ("offline", "Failed to fetch"), ("odd", "unexpected answer")):
+            self.assertEqual(r[key], {"text": f"No link created: {why}", "button": True, "bar": True, "closed": True, "to": ""}, key)
+        self.assertTrue(r["kept"])
+        self.assertIn("Too long for a rentry.co link: 200,021 characters, the limit is 200,000.", r["long"]["text"])
+        self.assertEqual((r["long"]["button"], r["longSent"], r["closed"]), (False, 0, True))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_page_restores_release_tags(self):
         """TAG-04: the page data holds each distinct tag list once (meta.tagSets); the page script gives every change its list back."""
         self.assertNotIn('"tg":', self.html)

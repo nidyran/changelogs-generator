@@ -2,7 +2,7 @@
 
 Each version box (tag or snapshot) has a **Compare** button next to **Copy changelog**. It opens a dialog that asks for
 the other version, then shows what only one of the two has, both ways, grouped by type like the changelog. **Copy as
-changelog** copies the comparison as Markdown. The **full git histories** of both versions are compared, not the changes
+changelog** copies the comparison as Markdown and offers a shareable link (see `copy-version-changelog.md`). The **full git histories** of both versions are compared, not the changes
 listed on their two boxes: 4.5.0-SNAPSHOT against 4.4.4-SNAPSHOT also counts what each inherited from older lines.
 
 A change is a ticket with all its commits, or a ticketless change. A version has it when its history holds one of the commits:

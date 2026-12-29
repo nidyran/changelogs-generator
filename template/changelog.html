@@ -125,6 +125,7 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
 #cmc{margin-left:auto}#cmx{margin-left:0}#cmc[hidden]+#cmx{margin-left:auto}
 #cmr{padding:4px 16px 16px;font-size:13px;overflow-wrap:anywhere}#cmr summary{cursor:pointer;font-weight:700;font-size:15px;margin-top:14px}
 #cmr li{display:block;padding:4px 0 4px 16px}#cmr .dot{margin-left:-16px;margin-right:8px}#cmr .bt a,#cmr .tx{color:var(--fg);font-weight:600;text-decoration:none;margin-right:6px}#cmr .bt a:hover{color:var(--acc)}
+#shr{left:50%;bottom:16px;transform:translateX(-50%);width:max-content;max-width:min(760px,94vw)}
 #cmr .date,#cmr .tg{font-size:11px}#cmr .go{color:var(--acc)}.cmd{color:var(--mut);line-height:1.45}
 .rail.closed::before{content:"";display:block;width:14px;margin-left:-8px;border-top:3px solid var(--fix)}
 </style>
@@ -150,6 +151,10 @@ svg.links path.hot{opacity:1;stroke-width:2.5}
   <div class="cmh"><label id="cmt" for="cmo"></label><select id="cmo"></select><button class="chip" id="cmc" hidden>Copy as changelog</button><button class="chip" id="cmx">Close</button></div>
   <div id="cmr" aria-live="polite"></div>
 </dialog>
+<div id="shr" class="tip" role="status" hidden>
+  <div class="ta"><span id="shm"></span><button id="shb">Create link</button><button id="shx">Close</button></div>
+  <div id="shl"></div>
+</div>
 <script>
 {
 const D=/*DATA*/null;
@@ -500,10 +505,32 @@ function changesMd(list,ai,gl,h){
  return md}
 // "Copy changelog" on a version box: the version's changes
 const versionMd=(r,list,ai,gl)=>`## ${r.un?r.snap||r.v:r.v} (${r.un?"unreleased, last commit ":""}${r.date})\n`+changesMd(list,ai,gl,"###");
-const copyMd=(b,label,md)=>navigator.clipboard.writeText(md).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent=label,1200)},
+const copyMd=(b,label,md)=>navigator.clipboard.writeText(md).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent=label,1200);offerLink(b,md)},
  ()=>{b.textContent="Copy failed";setTimeout(()=>b.textContent=label,2000)});
 document.getElementById("cols").addEventListener("click",e=>{const b=e.target.closest("button[data-cpv]");if(!b)return;const r=relOf[b.dataset.cpv];if(!r)return;
  copyMd(b,"Copy changelog",versionMd(r,CH[r.v]||(CH[r.v]=changes(r)),AI,GL))});
+// after a copy, a bar offers to put the same Markdown on rentry.co and open it in a new tab. The page is public to whoever has its
+// link, so nothing is sent before "Create link"; it is kept out of search engines. The links made stay listed with their edit code,
+// which rentry.co gives only once and asks for to change or delete the page
+const SHARE="https://rentry.co",SHARE_MAX=200000; // characters per page
+const [shr,shm,shb,shl]=["shr","shm","shb","shl"].map(i=>document.getElementById(i));
+let shMd="",shT=0;
+const mdName=md=>md.slice(3,md.indexOf("\n"));
+function offerLink(b,md){const long=md.length>SHARE_MAX,n=x=>x.toLocaleString("en");shMd=md;shb.hidden=long;
+ shm.textContent=`${mdName(md)} copied. `+(long?`Too long for a rentry.co link: ${n(md.length)} characters, the limit is ${n(SHARE_MAX)}.`:"Share it on rentry.co? Anyone with the link can read it.");
+ (b.closest("dialog")||document.body).append(shr);shr.hidden=false; // inside an open dialog, else it is behind it
+ clearTimeout(shT);if(!shl.innerHTML)shT=setTimeout(()=>shr.hidden=true,15000)}
+async function createLink(){const md=shMd,w=window.open("","_blank"); // opened by the click itself: later the browser blocks it
+ let msg,failed=false;clearTimeout(shT);shb.hidden=true;shm.textContent="Creating the link…";
+ try{const r=await(await fetch(SHARE+"/api/new",{method:"POST",body:new URLSearchParams({text:md,metadata:"OPTION_DISABLE_SEARCH_ENGINE = true"})})).json();
+  if(r.status!=="200"||!String(r.url).startsWith(SHARE+"/"))throw Error(r.errors||r.content||"unexpected answer");
+  if(w){w.opener=null;w.location.href=r.url}
+  shl.innerHTML+=`<div class="tr ta"><b>${esc(mdName(md))}</b><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a><span>edit code <code>${esc(r.edit_code)}</code></span></div>`;
+  msg="Link created. Keep its edit code: it is the only way to change or delete the page."}
+ catch(e){failed=true;w?.close();msg=`No link created: ${e.message}`}
+ clearTimeout(shT);shr.hidden=false;if(shMd===md){shm.textContent=msg;shb.hidden=!failed}}
+shb.onclick=createLink;
+document.getElementById("shx").onclick=()=>shr.hidden=true;
 // "Compare" on a version box: its full git history against the one of another version. HS: the releases whose history holds a commit
 // (render.py meta.headSets, one set per distinct list; e.hs: those of a change's commits), as indexes in D.releases.
 // A version has a change (a ticket with all its commits, or a ticketless change) when its history holds one of the commits:
@@ -542,6 +569,7 @@ function openCompare(v){cmpV=v;cmpC=null;cmc.hidden=true;tipEl.hidden=true;
 cmo.onchange=()=>{const o=cmo.value;cmc.hidden=!o;cmpC=o?compare(cmpV,o):null;cmr.innerHTML=o?compareHtml(cmpC,cmpV,o):""};
 cmc.onclick=()=>copyMd(cmc,"Copy as changelog",compareMd(cmpC,vName(cmpV),vName(cmo.value),AI,GL));
 document.getElementById("cmx").onclick=()=>cmpEl.close();
+cmpEl.onclose=()=>document.body.append(shr);
 document.getElementById("cols").addEventListener("click",e=>{const b=e.target.closest("button[data-cmp]");if(b)openCompare(b.dataset.cmp)});
 // a click on a version closes it (the version is then shown on the page); its keys are not the page's (Esc)
 cmpEl.addEventListener("click",e=>{if(e.target.closest("[data-go]"))cmpEl.close()});
